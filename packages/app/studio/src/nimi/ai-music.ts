@@ -15,7 +15,6 @@ export type MusicGenerateResult =
     }
     | {
         readonly status: "connection-required"
-        readonly message: string
     }
     | {
         readonly status: "canceled"
@@ -44,7 +43,7 @@ export const generateMusicLoop = async (input: {
         slotId: COMPOSE_SLOT_ID
     })
     if (!guard.ok) {
-        return {status: "connection-required", message: guard.message}
+        return {status: "connection-required"}
     }
 
     const scope = guard.scope

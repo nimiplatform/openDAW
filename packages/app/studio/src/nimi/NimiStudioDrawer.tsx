@@ -132,7 +132,7 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
     const refreshProjectContextBanner = (): void => {
         const ctx = extractProjectContext(service)
         if (!ctx.hasProject) {
-            contextPill.textContent = "Project: None open (Guest / Local OPFS workspace)"
+            contextPill.textContent = "Project: None open (Local browser workspace)"
             archiveSaveBtn.disabled = true
             return
         }
@@ -166,7 +166,7 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
             replaceChildren(
                 archiveListEl,
                 <div className="status-line">
-                    Click Refresh Archive or Save Current Project to connect to your Nimi PC Runtime storage. Local browser projects stay in Guest OPFS and are never uploaded automatically.
+                    Choose Refresh Archive to load your saved .odb projects.
                 </div>
             )
             return
@@ -235,7 +235,7 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
             producerHistory = historyBefore
             producerInput.value = prompt
             renderMessages()
-            setStatus(producerStatus, result.message)
+            setStatus(producerStatus, "")
             return
         }
         if (result.status === "canceled") {
@@ -295,7 +295,7 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
         musicCancelBtn.disabled = true
 
         if (result.status === "connection-required") {
-            setStatus(musicStatus, result.message)
+            setStatus(musicStatus, "")
             return
         }
         if (result.status === "canceled") {
@@ -361,7 +361,7 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
         separateCancelBtn.disabled = true
 
         if (result.status === "connection-required") {
-            setStatus(separateStatus, result.message)
+            setStatus(separateStatus, "")
             return
         }
         if (result.status === "canceled") {
@@ -393,7 +393,7 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
             action: "storage"
         })
         if (!guard.ok) {
-            setStatus(archiveStatus, guard.message)
+            setStatus(archiveStatus, "")
             return
         }
         setStatus(archiveStatus, "Loading Nimi PC project archive...")
@@ -401,7 +401,7 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
             archivedProjects = await listArchivedProjects(guard.scope.client.storage)
             archiveLoadedForSession = true
             renderArchiveList()
-            setStatus(archiveStatus, `Connected · ${archivedProjects.length} archived project(s) on Nimi PC.`, "ok")
+            setStatus(archiveStatus, `${archivedProjects.length} archived project(s) on Nimi PC.`, "ok")
         } catch (error) {
             setStatus(
                 archiveStatus,
@@ -421,7 +421,7 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
             action: "storage"
         })
         if (!guard.ok) {
-            setStatus(archiveStatus, guard.message)
+            setStatus(archiveStatus, "")
             return
         }
         archiveSaveBtn.disabled = true
@@ -461,7 +461,7 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
             action: "storage"
         })
         if (!guard.ok) {
-            setStatus(archiveStatus, guard.message)
+            setStatus(archiveStatus, "")
             return
         }
         if (!await service.projectProfileService.approveLosingChanges()) {return}
@@ -497,7 +497,7 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
             action: "storage"
         })
         if (!guard.ok) {
-            setStatus(archiveStatus, guard.message)
+            setStatus(archiveStatus, "")
             return
         }
         setStatus(archiveStatus, `Removing "${entry.name}"...`)
@@ -620,7 +620,7 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
         <div className="pane">
             <div className="card">
                 <div className="status-line">
-                    Explicitly save and restore self-contained .odb project bundles on your Nimi PC Runtime storage. Browser Guest OPFS drafts stay isolated until you choose Save.
+                    Save and restore self-contained .odb project bundles in your Nimi PC archive. Local browser projects stay on this device until you choose Save.
                 </div>
                 <div className="row-actions">
                     {archiveSaveBtn}
@@ -690,20 +690,12 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
         service.projectProfileService.catchupAndSubscribe(() => refreshProjectContextBanner()),
         {
             terminate: onNimiScopeCleared(() => {
-                // Purge authenticated in-memory state immediately on disconnect, sign-out, revoke, or switch.
-                producerAbort?.abort()
-                musicAbort?.abort()
-                separateAbort?.abort()
-                producerHistory = []
+                // Clear only private Nimi PC project archive list caches on explicit sign-out,
+                // revocation, or account switch; never wipe active DAW project or audio engine state.
                 archivedProjects = []
                 archiveLoadedForSession = false
-                revokePreview()
-                renderMessages()
                 renderArchiveList()
-                setStatus(producerStatus, "Nimi session disconnected. Local DAW editing remains available.")
-                setStatus(musicStatus, "")
-                setStatus(separateStatus, "")
-                setStatus(archiveStatus, "Disconnected from Nimi PC.")
+                setStatus(archiveStatus, "")
             })
         },
         {terminate: () => revokePreview()}

@@ -1,10 +1,22 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest"
-import {NIMI_CONNECTION_REQUIRED_REASON_CODE, type NimiAppScope, type NimiShellElement} from "@nimiplatform/app-shell"
-import type {NimiLocalAppScenarioJob, NimiLocalAppTextTurnEvent} from "@nimiplatform/sdk/app"
+import {
+    NIMI_CONNECTION_REQUIRED_REASON_CODE,
+    type NimiAppScope,
+    type NimiShellElement,
+    type NimiShellSlotState
+} from "@nimiplatform/app-shell"
+import {
+    isNimiStorageNotFoundError,
+    type NimiLocalAppScenarioJob,
+    type NimiLocalAppTextTurnEvent
+} from "@nimiplatform/sdk/app"
 import {
     getNimiSessionSnapshot,
     initNimiSessionController,
+    isNimiAiSlotReady,
     onNimiScopeCleared,
+    registerActiveNimiTask,
+    requestNimiRuntime,
     resetNimiSessionControllerForTests,
     setNimiRuntimeHooksForTests
 } from "./session"
@@ -16,7 +28,6 @@ import {
     ARCHIVE_INDEX_PATH,
     computePrefixedSha256,
     deleteArchivedProject,
-    isNotFoundError,
     listArchivedProjects,
     loadProjectBundleFromArchive,
     type ProjectArchiveStorageSurface,
@@ -25,6 +36,10 @@ import {
 
 class FakeShellElement extends EventTarget {
     scope: NimiAppScope | null = null
+    slots = new Map<string, NimiShellSlotState>()
+    getSlotState(slotId: string): NimiShellSlotState | null {
+        return this.slots.get(slotId) ?? null
+    }
 }
 
 const createMockScope = (overrides: {
@@ -210,7 +225,7 @@ describe("openDAW Nimi integration", () => {
             expect(getNimiSessionSnapshot().connected).toBe(false)
         })
 
-        it("cancels cleanly on connection-required when user triggers AI while disconnected", async () => {
+        it("returns quietly on connection-required when user triggers AI or storage while disconnected", async () => {
             const requireRuntime = vi.fn().mockResolvedValue({
                 ok: false,
                 reason: "disconnected",
@@ -219,6 +234,19 @@ describe("openDAW Nimi integration", () => {
                 slotId: "producer"
             })
             setNimiRuntimeHooksForTests({requireRuntime})
+
+            const guard = await requestNimiRuntime({
+                feature: "Nimi PC Project Archive",
+                action: "storage"
+            })
+            expect(guard).toEqual({
+                ok: false,
+                connectionRequired: true,
+                reason: "disconnected",
+                reasonCode: NIMI_CONNECTION_REQUIRED_REASON_CODE,
+                prompted: true,
+                slotId: "producer"
+            })
 
             const result = await streamProducerTurn({
                 prompt: "Suggest a chord progression",
@@ -237,10 +265,69 @@ describe("openDAW Nimi integration", () => {
                 action: "ai",
                 slotId: "producer"
             })
-            expect(result.status).toBe("connection-required")
+            expect(result).toEqual({status: "connection-required"})
         })
 
-        it("aborts in-flight AI turns and purges authenticated caches on nimi:revoked and account switch", async () => {
+        it("aborts in-flight AI tasks on transient disconnect without clearing retained user/archive state", () => {
+            const fakeShell = new FakeShellElement()
+            const {scope: scopeA} = createMockScope({viewKey: "acct-A"})
+            fakeShell.scope = scopeA
+
+            const cleared = vi.fn()
+            const cancelInFlight = vi.fn()
+            onNimiScopeCleared(cleared)
+            registerActiveNimiTask(cancelInFlight)
+
+            setNimiRuntimeHooksForTests({
+                getShell: () => fakeShell as unknown as NimiShellElement
+            })
+            initNimiSessionController()
+            expect(getNimiSessionSnapshot()).toEqual({
+                connected: true,
+                sessionId: "acct-A",
+                retained: false,
+                lastEvent: "connected"
+            })
+
+            // Transient disconnect aborts active AI tasks ONLY — does NOT clear private caches or DAW state.
+            fakeShell.scope = null
+            fakeShell.dispatchEvent(new CustomEvent("nimi:scope-change", {
+                detail: {
+                    scope: null,
+                    viewKey: "acct-A",
+                    retained: true,
+                    reason: "transient-disconnect"
+                }
+            }))
+            expect(cancelInFlight).toHaveBeenCalledTimes(1)
+            expect(cleared).not.toHaveBeenCalled()
+            expect(getNimiSessionSnapshot()).toEqual({
+                connected: false,
+                sessionId: "acct-A",
+                retained: true,
+                lastEvent: "transient-disconnect"
+            })
+
+            // Same-account reconnect after transient disconnect preserves cached state.
+            fakeShell.scope = scopeA
+            fakeShell.dispatchEvent(new CustomEvent("nimi:scope-change", {
+                detail: {
+                    scope: scopeA,
+                    viewKey: "acct-A",
+                    retained: false,
+                    reason: "connected"
+                }
+            }))
+            expect(cleared).not.toHaveBeenCalled()
+            expect(getNimiSessionSnapshot()).toEqual({
+                connected: true,
+                sessionId: "acct-A",
+                retained: false,
+                lastEvent: "connected"
+            })
+        })
+
+        it("clears private account archive caches on explicit sign-out, account switch, and nimi:revoked", () => {
             const fakeShell = new FakeShellElement()
             const {scope: scopeA} = createMockScope({viewKey: "acct-A"})
             const {scope: scopeB} = createMockScope({viewKey: "acct-B"})
@@ -257,16 +344,75 @@ describe("openDAW Nimi integration", () => {
 
             // Account switch clears previous session caches.
             fakeShell.scope = scopeB
-            fakeShell.dispatchEvent(new CustomEvent("nimi:scope-change", {detail: {scope: scopeB}}))
+            fakeShell.dispatchEvent(new CustomEvent("nimi:scope-change", {
+                detail: {
+                    scope: scopeB,
+                    viewKey: "acct-B",
+                    retained: false,
+                    reason: "session-changed"
+                }
+            }))
             expect(cleared).toHaveBeenCalledTimes(1)
             expect(getNimiSessionSnapshot().sessionId).toBe("acct-B")
+            expect(getNimiSessionSnapshot().lastEvent).toBe("switched")
 
-            // Revocation clears caches and transitions to disconnected.
+            // Explicit sign-out clears private archive caches.
+            fakeShell.scope = null
+            fakeShell.dispatchEvent(new CustomEvent("nimi:scope-change", {
+                detail: {
+                    scope: null,
+                    viewKey: null,
+                    retained: false,
+                    reason: "signed-out"
+                }
+            }))
+            expect(cleared).toHaveBeenCalledTimes(2)
+            expect(getNimiSessionSnapshot()).toEqual({
+                connected: false,
+                sessionId: null,
+                retained: false,
+                lastEvent: "disconnected"
+            })
+
+            // Reconnect then revoke clears caches and transitions to revoked.
+            fakeShell.scope = scopeB
+            fakeShell.dispatchEvent(new CustomEvent("nimi:scope-change", {
+                detail: {scope: scopeB, viewKey: "acct-B", retained: false, reason: "connected"}
+            }))
             fakeShell.scope = null
             fakeShell.dispatchEvent(new CustomEvent("nimi:revoked"))
-            expect(cleared).toHaveBeenCalledTimes(2)
+            expect(cleared).toHaveBeenCalledTimes(3)
             expect(getNimiSessionSnapshot().connected).toBe(false)
             expect(getNimiSessionSnapshot().lastEvent).toBe("revoked")
+        })
+
+        it("evaluates AI slot readiness via official isNimiSlotReady helper", () => {
+            const fakeShell = new FakeShellElement()
+            fakeShell.slots.set("producer", {
+                slotId: "producer",
+                capabilityContract: "text.generate",
+                label: "AI Music Producer",
+                modelName: "qwen",
+                source: "local",
+                posture: "local-configured",
+                ready: true
+            })
+            fakeShell.slots.set("compose", {
+                slotId: "compose",
+                capabilityContract: "music.generate",
+                label: "AI Loop Generator",
+                modelName: "",
+                source: "unset",
+                posture: "unconfigured",
+                ready: false
+            })
+            setNimiRuntimeHooksForTests({
+                getShell: () => fakeShell as unknown as NimiShellElement
+            })
+
+            expect(isNimiAiSlotReady("producer")).toBe(true)
+            expect(isNimiAiSlotReady("compose")).toBe(false)
+            expect(isNimiAiSlotReady("separate")).toBe(false)
         })
     })
 
@@ -561,13 +707,14 @@ describe("openDAW Nimi integration", () => {
         })
     })
 
-    describe("Nimi PC Project Archive (storage.assets + BridgeError: not-found)", () => {
-        it("detects live Nimi Runtime BridgeError with hyphenated not-found and no status field", () => {
-            expect(isNotFoundError({name: "BridgeError", code: "not-found", message: "not-found"})).toBe(true)
-            expect(isNotFoundError({code: "NOT_FOUND"})).toBe(true)
-            expect(isNotFoundError({status: 404})).toBe(true)
-            expect(isNotFoundError({name: "BridgeError", code: "permission-denied", message: "forbidden"})).toBe(false)
-            expect(isNotFoundError(null)).toBe(false)
+    describe("Nimi PC Project Archive (storage.assets + isNimiStorageNotFoundError)", () => {
+        it("detects Nimi storage not-found errors via official SDK isNimiStorageNotFoundError", () => {
+            expect(isNimiStorageNotFoundError({name: "BridgeError", code: "not-found", message: "not-found"})).toBe(true)
+            expect(isNimiStorageNotFoundError({reasonCode: "APP_STORAGE_ENTRY_NOT_FOUND"})).toBe(true)
+            expect(isNimiStorageNotFoundError({code: "NOT_FOUND"})).toBe(true)
+            expect(isNimiStorageNotFoundError({grpcCode: 5})).toBe(true)
+            expect(isNimiStorageNotFoundError({name: "BridgeError", code: "permission-denied", message: "forbidden"})).toBe(false)
+            expect(isNimiStorageNotFoundError(null)).toBe(false)
         })
 
         it("returns empty list on cold archive BridgeError: not-found and round-trips .odb archive entries", async () => {

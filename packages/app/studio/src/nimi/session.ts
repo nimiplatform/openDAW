@@ -1,6 +1,7 @@
 import {
     getNimiShell,
     isNimiConnectionRequiredResult,
+    isNimiSlotReady,
     NIMI_CONNECTION_REQUIRED_REASON_CODE,
     requireNimiRuntime,
     waitForNimiShell,
@@ -9,13 +10,15 @@ import {
     type NimiRequireRuntimeOptions,
     type NimiRequireRuntimeReason,
     type NimiRequireRuntimeResult,
+    type NimiScopeChangeReason,
     type NimiShellElement
 } from "@nimiplatform/app-shell"
 
 export type NimiSessionSnapshot = {
     readonly connected: boolean
     readonly sessionId: string | null
-    readonly lastEvent: "init" | "connected" | "disconnected" | "revoked" | "switched"
+    readonly retained: boolean
+    readonly lastEvent: "init" | "connected" | "transient-disconnect" | "disconnected" | "revoked" | "switched"
 }
 
 export type NimiRuntimeGuardResult =
@@ -26,12 +29,20 @@ export type NimiRuntimeGuardResult =
         readonly reason: NimiRequireRuntimeReason
         readonly reasonCode: typeof NIMI_CONNECTION_REQUIRED_REASON_CODE
         readonly prompted: boolean
-        readonly message: string
+        readonly slotId?: string
     }
 
 type RequireRuntimeFn = (options?: NimiRequireRuntimeOptions) => Promise<NimiRequireRuntimeResult>
 type GetShellFn = () => NimiShellElement | null
 type WaitForShellFn = () => Promise<NimiShellElement>
+
+type ScopeTransitionMeta = {
+    readonly viewKey?: string | null
+    readonly retained?: boolean
+    readonly reason?: NimiScopeChangeReason
+    readonly explicitRevoked?: boolean
+    readonly initialSync?: boolean
+}
 
 let requireRuntimeImpl: RequireRuntimeFn = (options) => requireNimiRuntime(options)
 let getShellImpl: GetShellFn = () => getNimiShell()
@@ -47,6 +58,7 @@ let unbindShellListeners: (() => void) | null = null
 let currentSnapshot: NimiSessionSnapshot = {
     connected: false,
     sessionId: null,
+    retained: false,
     lastEvent: "init"
 }
 
@@ -73,7 +85,7 @@ export const abortAllActiveNimiTasks = (): void => {
     }
 }
 
-const clearAuthenticatedState = (): void => {
+const clearPrivateAccountCaches = (): void => {
     abortAllActiveNimiTasks()
     for (const listener of [...scopeClearedListeners]) {
         try {
@@ -91,30 +103,66 @@ const readScopeFromShell = (shell: NimiShellElement | null): NimiAppScope | null
     return scope
 }
 
+const isTransientNullScope = (meta: ScopeTransitionMeta): boolean => {
+    if (meta.explicitRevoked || meta.reason === "signed-out" || meta.reason === "revoked") {
+        return false
+    }
+    if (meta.retained === true || meta.reason === "transient-disconnect") {
+        return true
+    }
+    if (meta.retained === false || meta.reason === "manual-disconnect") {
+        return false
+    }
+    // Conservative default when detail omits retained/reason: treat as transient so user work is never wiped.
+    return true
+}
+
 const handleScopeTransition = (
     nextScope: NimiAppScope | null,
-    explicitEvent?: "revoked"
+    meta: ScopeTransitionMeta = {}
 ): void => {
     const prevSessionId = currentSnapshot.sessionId
-    const nextSessionId = nextScope ? (nextScope.viewKey || "connected") : null
-    if (explicitEvent === "revoked") {
-        clearAuthenticatedState()
-        notifySession({connected: false, sessionId: null, lastEvent: "revoked"})
+    const nextSessionId = nextScope ? (nextScope.viewKey || meta.viewKey || "connected") : null
+
+    if (meta.explicitRevoked || meta.reason === "revoked") {
+        clearPrivateAccountCaches()
+        notifySession({connected: false, sessionId: null, retained: false, lastEvent: "revoked"})
         return
     }
+
     if (nextScope === null || nextScope.signal?.aborted) {
-        if (currentSnapshot.connected || prevSessionId !== null || activeTasks.size > 0) {
-            clearAuthenticatedState()
+        if (meta.initialSync && !currentSnapshot.connected && prevSessionId === null) {
+            return
         }
-        notifySession({connected: false, sessionId: null, lastEvent: "disconnected"})
+        if (isTransientNullScope(meta)) {
+            // Transient disconnect: ONLY abort in-flight AI tasks; preserve active DAW state and account caches.
+            abortAllActiveNimiTasks()
+            notifySession({
+                connected: false,
+                sessionId: meta.viewKey ?? prevSessionId,
+                retained: true,
+                lastEvent: "transient-disconnect"
+            })
+            return
+        }
+        // Explicit sign-out / manual disconnect with retained: false clears private Nimi PC account caches.
+        if (currentSnapshot.connected || prevSessionId !== null || activeTasks.size > 0) {
+            clearPrivateAccountCaches()
+        }
+        notifySession({connected: false, sessionId: null, retained: false, lastEvent: "disconnected"})
         return
     }
-    if (prevSessionId !== null && prevSessionId !== nextSessionId) {
-        clearAuthenticatedState()
-        notifySession({connected: true, sessionId: nextSessionId, lastEvent: "switched"})
+
+    if (
+        (prevSessionId !== null && prevSessionId !== nextSessionId) ||
+        (meta.reason === "session-changed" && prevSessionId !== null)
+    ) {
+        clearPrivateAccountCaches()
+        notifySession({connected: true, sessionId: nextSessionId, retained: false, lastEvent: "switched"})
         return
     }
-    notifySession({connected: true, sessionId: nextSessionId, lastEvent: "connected"})
+
+    notifySession({connected: true, sessionId: nextSessionId, retained: false, lastEvent: "connected"})
 }
 
 const bindShell = (shell: NimiShellElement): void => {
@@ -123,12 +171,21 @@ const bindShell = (shell: NimiShellElement): void => {
     boundShell = shell
 
     const onScopeChange = (event: Event): void => {
-        const detail = (event as CustomEvent<{ scope?: NimiAppScope | null }>).detail
+        const detail = (event as CustomEvent<{
+            readonly scope?: NimiAppScope | null
+            readonly viewKey?: string | null
+            readonly retained?: boolean
+            readonly reason?: NimiScopeChangeReason
+        }>).detail
         const scope = detail && "scope" in detail ? (detail.scope ?? null) : readScopeFromShell(shell)
-        handleScopeTransition(scope)
+        handleScopeTransition(scope, {
+            ...(detail && "viewKey" in detail ? {viewKey: detail.viewKey ?? null} : {}),
+            ...(detail && typeof detail.retained === "boolean" ? {retained: detail.retained} : {}),
+            ...(detail?.reason ? {reason: detail.reason} : {})
+        })
     }
     const onRevoked = (): void => {
-        handleScopeTransition(null, "revoked")
+        handleScopeTransition(null, {retained: false, reason: "revoked", explicitRevoked: true})
     }
 
     shell.addEventListener("nimi:scope-change", onScopeChange)
@@ -139,7 +196,11 @@ const bindShell = (shell: NimiShellElement): void => {
     }
 
     // Passive startup sync only: NEVER invokes requireNimiRuntime({ silent: false }).
-    handleScopeTransition(readScopeFromShell(shell))
+    const initialScope = readScopeFromShell(shell)
+    handleScopeTransition(initialScope, {
+        ...(initialScope ? {viewKey: initialScope.viewKey, reason: "connected"} : {}),
+        initialSync: true
+    })
 }
 
 /**
@@ -167,6 +228,12 @@ export const initNimiSessionController = (): void => {
 
 export const getNimiSessionSnapshot = (): NimiSessionSnapshot => currentSnapshot
 
+export const isNimiAiSlotReady = (slotId: string): boolean => {
+    const shell = getShellImpl()
+    if (!shell || typeof shell.getSlotState !== "function") {return false}
+    return isNimiSlotReady(shell.getSlotState(slotId))
+}
+
 export const subscribeNimiSession = (listener: (snapshot: NimiSessionSnapshot) => void): (() => void) => {
     sessionListeners.add(listener)
     listener(currentSnapshot)
@@ -183,26 +250,10 @@ export const registerActiveNimiTask = (cancel: () => void): (() => void) => {
     return () => {activeTasks.delete(cancel)}
 }
 
-export const formatConnectionRequiredGuidance = (
-    reason: NimiRequireRuntimeReason,
-    feature: string,
-    slotId?: string
-): string => {
-    if (reason === "slot-unconfigured" || reason === "slot-blocked") {
-        return slotId
-            ? `Select a model for the "${slotId}" slot in Nimi Center to use ${feature}.`
-            : `Configure an available model in Nimi Center to use ${feature}.`
-    }
-    if (reason === "revoked") {
-        return `Nimi PC authorization was revoked or paused. Reconnect in Nimi Center to use ${feature}.`
-    }
-    return `Connect your Nimi PC in Nimi Center to use ${feature}.`
-}
-
 /**
  * User-initiated runtime guard. Opens Nimi Center contextually when disconnected or
  * when a requested AI slot needs model configuration, and returns a clean non-throwing
- * cancellation object so callers avoid redundant error toasts.
+ * cancellation object so callers return silently without redundant error toasts.
  */
 export const requestNimiRuntime = async (options: {
     readonly feature: string
@@ -217,17 +268,25 @@ export const requestNimiRuntime = async (options: {
         ...(options.silent !== undefined ? {silent: options.silent} : {})
     })
     if (result.ok) {
-        handleScopeTransition(result.scope)
+        handleScopeTransition(result.scope, {viewKey: result.scope.viewKey, retained: false, reason: "connected"})
         return {ok: true, scope: result.scope}
     }
-    const blocked = isNimiConnectionRequiredResult(result) ? result : result
+    if (isNimiConnectionRequiredResult(result)) {
+        return {
+            ok: false,
+            connectionRequired: true,
+            reason: result.reason,
+            reasonCode: result.reasonCode,
+            prompted: result.prompted,
+            ...(result.slotId ? {slotId: result.slotId} : {})
+        }
+    }
     return {
         ok: false,
         connectionRequired: true,
-        reason: blocked.reason,
+        reason: "unavailable",
         reasonCode: NIMI_CONNECTION_REQUIRED_REASON_CODE,
-        prompted: blocked.prompted,
-        message: formatConnectionRequiredGuidance(blocked.reason, options.feature, blocked.slotId ?? options.slotId)
+        prompted: false
     }
 }
 
@@ -249,7 +308,7 @@ export const resetNimiSessionControllerForTests = (): void => {
     activeTasks.clear()
     sessionListeners.clear()
     scopeClearedListeners.clear()
-    currentSnapshot = {connected: false, sessionId: null, lastEvent: "init"}
+    currentSnapshot = {connected: false, sessionId: null, retained: false, lastEvent: "init"}
     requireRuntimeImpl = (options) => requireNimiRuntime(options)
     getShellImpl = () => getNimiShell()
     waitForShellImpl = () => waitForNimiShell()

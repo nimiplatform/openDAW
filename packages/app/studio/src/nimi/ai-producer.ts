@@ -20,7 +20,6 @@ export type ProducerTurnResult =
     }
     | {
         readonly status: "connection-required"
-        readonly message: string
     }
     | {
         readonly status: "canceled"
@@ -52,7 +51,7 @@ export const streamProducerTurn = async (input: {
         slotId: PRODUCER_SLOT_ID
     })
     if (!guard.ok) {
-        return {status: "connection-required", message: guard.message}
+        return {status: "connection-required"}
     }
 
     const scope = guard.scope

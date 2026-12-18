@@ -1,6 +1,6 @@
 import type {NimiLocalAppArtifactStreamInput} from "@nimiplatform/sdk/app"
 import {awaitScenarioJobCompletion, readArtifactBytesFromJob, type ScenarioJobProgress} from "./scenario-runner"
-import {requestNimiRuntime} from "./session"
+import {registerActiveNimiTask, requestNimiRuntime} from "./session"
 
 export const SEPARATE_SLOT_ID = "separate"
 
@@ -26,7 +26,6 @@ export type AudioSeparateResult =
     }
     | {
         readonly status: "connection-required"
-        readonly message: string
     }
     | {
         readonly status: "canceled"
@@ -94,7 +93,7 @@ export const separateAudioStems = async (input: {
         slotId: SEPARATE_SLOT_ID
     })
     if (!guard.ok) {
-        return {status: "connection-required", message: guard.message}
+        return {status: "connection-required"}
     }
 
     const scope = guard.scope
@@ -105,6 +104,7 @@ export const separateAudioStems = async (input: {
     const mimeType = input.mimeType ?? inferAudioUploadMime(input.fileName)
     const uploadController = new AbortController()
     const onAbort = () => uploadController.abort()
+    const unregisterUploadTask = registerActiveNimiTask(onAbort)
     input.signal?.addEventListener("abort", onAbort, {once: true})
     scope.signal.addEventListener("abort", onAbort, {once: true})
 
@@ -115,7 +115,7 @@ export const separateAudioStems = async (input: {
             signal: uploadController.signal
         })
 
-        if (input.signal?.aborted || scope.signal.aborted) {
+        if (uploadController.signal.aborted || input.signal?.aborted || scope.signal.aborted) {
             return {status: "canceled"}
         }
 
@@ -195,7 +195,7 @@ export const separateAudioStems = async (input: {
             stems
         }
     } catch (error) {
-        if (input.signal?.aborted || scope.signal.aborted) {
+        if (uploadController.signal.aborted || input.signal?.aborted || scope.signal.aborted) {
             return {status: "canceled"}
         }
         return {
@@ -203,6 +203,7 @@ export const separateAudioStems = async (input: {
             error: error instanceof Error ? error.message : String(error)
         }
     } finally {
+        unregisterUploadTask()
         input.signal?.removeEventListener("abort", onAbort)
         scope.signal.removeEventListener("abort", onAbort)
     }

@@ -1,5 +1,9 @@
 import type {NimiAppScope} from "@nimiplatform/app-shell"
-import type {NimiLocalAppAssetRecord, NimiLocalAppAssetsClient} from "@nimiplatform/sdk/app"
+import {
+    isNimiStorageNotFoundError,
+    type NimiLocalAppAssetRecord,
+    type NimiLocalAppAssetsClient
+} from "@nimiplatform/sdk/app"
 
 export const ARCHIVE_INDEX_PATH = "opendaw-archive-index.json"
 export const ARCHIVE_ASSET_PREFIX = "opendaw/v1/projects/"
@@ -30,40 +34,6 @@ export type ProjectArchiveStorageSurface = {
     readonly readJson: RuntimeStorage["readJson"]
     readonly writeJson: RuntimeStorage["writeJson"]
     readonly assets: Pick<NimiLocalAppAssetsClient, "write" | "read" | "remove" | "stat" | "list">
-}
-
-/**
- * Real Nimi Runtime `storage.readJson` / `assets.stat` / `assets.read` throws
- * `BridgeError` with hyphenated `code: 'not-found'` and `message: 'not-found'`
- * (and no `.status` property). Always match hyphenated `'not-found'` explicitly.
- */
-export const isNotFoundError = (error: unknown): boolean => {
-    if (!error || typeof error !== "object") {return false}
-    const record = error as {
-        readonly name?: unknown
-        readonly code?: unknown
-        readonly reasonCode?: unknown
-        readonly status?: unknown
-        readonly statusCode?: unknown
-        readonly message?: unknown
-    }
-    if (record.status === 404 || record.statusCode === 404) {return true}
-    const combined = [
-        record.name,
-        record.code,
-        record.reasonCode,
-        record.message
-    ]
-        .filter(value => value !== undefined && value !== null)
-        .map(value => String(value).toLowerCase())
-        .join(" ")
-    return (
-        combined.includes("not-found") ||
-        combined.includes("not_found") ||
-        combined.includes("not found") ||
-        combined.includes("enoent") ||
-        combined.includes("missing")
-    )
 }
 
 export const computePrefixedSha256 = async (bytes: Uint8Array): Promise<string> => {
@@ -140,7 +110,7 @@ export const listArchivedProjects = async (
         const doc = await storage.readJson(ARCHIVE_INDEX_PATH)
         return parseArchiveIndex(doc.value).projects
     } catch (error) {
-        if (isNotFoundError(error)) {
+        if (isNimiStorageNotFoundError(error)) {
             return []
         }
         throw error
@@ -253,7 +223,7 @@ export const deleteArchivedProject = async (
         try {
             await storage.assets.remove(target.relativePath)
         } catch (error) {
-            if (!isNotFoundError(error)) {
+            if (!isNimiStorageNotFoundError(error)) {
                 throw error
             }
         }
