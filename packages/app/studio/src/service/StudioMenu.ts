@@ -14,6 +14,7 @@ import {NeuralDemux} from "@/service/NeuralDemux.tsx"
 import {NextcloudDialogs} from "@/project/NextcloudDialogs"
 import {openManual} from "@/ui/manuals"
 import {ScreenRecorder} from "@/service/ScreenRecorder"
+import {NimiDrawerState} from "@/nimi/drawer-state"
 
 export const populateStudioMenu = (service: StudioService) => {
     const Global = GlobalShortcuts
@@ -64,8 +65,18 @@ export const populateStudioMenu = (service: StudioService) => {
                         label: "Save Bundle File to Disk...",
                         selectable: service.hasProfile
                     }).setTriggerProcedure(() => service.exportBundle()),
-                    MenuItem.default({label: "Open Bundle File from Disk..."})
-                        .setTriggerProcedure(() => service.importBundle()),
+                    MenuItem.default({
+                        label: "Open Bundle File from Disk..."
+                    }).setTriggerProcedure(() => service.importBundle()),
+                    MenuItem.default({
+                        label: "Nimi AI Producer Studio",
+                        icon: IconSymbol.Robot,
+                        separatorBefore: true
+                    }).setTriggerProcedure(() => NimiDrawerState.open("producer")),
+                    MenuItem.default({
+                        label: "Nimi PC Project Archive...",
+                        icon: IconSymbol.CloudFolder
+                    }).setTriggerProcedure(() => NimiDrawerState.open("archive")),
                     MenuItem.default({label: "Import", separatorBefore: true})
                         .setRuntimeChildrenProcedure(parent => parent.addMenuItem(
                             MenuItem.default({label: "Audio Files..."})

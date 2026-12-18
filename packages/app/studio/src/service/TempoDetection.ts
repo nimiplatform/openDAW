@@ -1,63 +1,42 @@
-import {Bytes, DefaultObservableValue, Errors, Nullable, RuntimeNotifier} from "@opendaw/lib-std"
-import {Promises} from "@opendaw/lib-runtime"
-import {ensureInference} from "@/service/InferenceLoader"
+import {Nullable, RuntimeNotifier} from "@opendaw/lib-std"
+import {AudioData} from "@opendaw/lib-dsp"
+import {WasmBpmDetector} from "@opendaw/studio-core"
+
+const resolveStretchWasmUrl = (): string => typeof window !== "undefined"
+    ? new URL("wasm-engine/wasm/stretch_wasm.wasm", new URL(import.meta.env.BASE_URL || "./", window.location.href)).href
+    : `${import.meta.env.BASE_URL}wasm-engine/wasm/stretch_wasm.wasm`
 
 export namespace TempoDetection {
     /**
-     * Run tempo detection on a single audio buffer with download and progress
-     * dialogs. Returns the detected BPM, or `null` if the user canceled or
-     * the run failed (callers should treat null as "abort the surrounding
-     * operation"). The progress dialog headline includes `sampleName` so
-     * users can tell which sample is being analyzed when the surrounding
-     * flow processes several stems back-to-back.
+     * Run local WASM BPM detection using openDAW's built-in `stretch_wasm.wasm`
+     * analyzer instead of bundling browser ONNX Runtime binaries.
      */
     export const runOne = async (audio: Float32Array,
                                  sampleRate: number,
                                  sampleName: string): Promise<Nullable<number>> => {
-        const Inference = await ensureInference()
-        const cached = await Inference.isCached("tempo-detection")
-        if (!cached) {
-            const downloadProgress = new DefaultObservableValue<number>(0)
-            const downloadController = new AbortController()
-            const sizeLabel = Bytes.toString(Inference.modelDescriptor("tempo-detection").bytes)
-            const dialog = RuntimeNotifier.progress({
-                headline: "Downloading tempo model",
-                message: `${sizeLabel}, one-time`,
-                progress: downloadProgress,
-                cancel: () => downloadController.abort(Errors.AbortError)
-            })
-            const preloadResult = await Promises.tryCatch(Inference.preload("tempo-detection", {
-                progress: value => downloadProgress.setValue(value),
-                signal: downloadController.signal
-            }))
-            dialog.terminate()
-            if (preloadResult.status === "rejected") {
-                if (Errors.isAbort(preloadResult.error)) {return null}
-                console.warn(preloadResult.error)
-                RuntimeNotifier.notify({message: "Could not load tempo model.", icon: "Warning"})
-                return null
-            }
-        }
-        const detectProgress = new DefaultObservableValue<number>(0)
-        const detectController = new AbortController()
         const dialog = RuntimeNotifier.progress({
             headline: `Detecting tempo: ${sampleName}`,
-            progress: detectProgress,
-            cancel: () => detectController.abort(Errors.AbortError)
+            message: "Analyzing pulse via local WASM engine..."
         })
-        const result = await Promises.tryCatch(Inference.run("tempo-detection",
-            {audio, sampleRate}, {
-                progress: value => detectProgress.setValue(value),
-                signal: detectController.signal,
-                downloadShare: 0
-            }))
-        dialog.terminate()
-        if (result.status === "rejected") {
-            if (Errors.isAbort(result.error)) {return null}
-            console.warn(result.error)
+        try {
+            const audioData = AudioData.create(sampleRate, audio.length, 1)
+            audioData.frames[0].set(audio)
+            const detector = new WasmBpmDetector(resolveStretchWasmUrl())
+            const detected = await detector.detect(audioData, () => undefined)
+            if (detected.isEmpty()) {
+                RuntimeNotifier.notify({
+                    message: `Could not detect a steady tempo for "${sampleName}".`,
+                    icon: "Warning"
+                })
+                return null
+            }
+            return detected.unwrap()
+        } catch (error) {
+            console.warn(error)
             RuntimeNotifier.notify({message: "Tempo detection failed.", icon: "Warning"})
             return null
+        } finally {
+            dialog.terminate()
         }
-        return result.value.bpm
     }
 }

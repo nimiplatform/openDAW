@@ -1,49 +1,110 @@
-import {readdirSync, readFileSync, statSync, writeFileSync} from "fs"
-import {extname, resolve} from "path"
+import {existsSync, readdirSync, readFileSync, statSync, writeFileSync} from "node:fs"
+import {createRequire} from "node:module"
+import {dirname, extname, resolve} from "node:path"
+import {fileURLToPath} from "node:url"
 import {defineConfig} from "vite"
-import crossOriginIsolation from "vite-plugin-cross-origin-isolation"
-import viteCompression from "vite-plugin-compression"
+import {nimiAppVitePlugin} from "@nimiplatform/app-tools/vite"
 import {BuildInfo} from "./src/BuildInfo"
-import {existsSync} from "node:fs"
 
-export default defineConfig(({command}) => {
+const studioDir = dirname(fileURLToPath(import.meta.url))
+const repoRoot = resolve(studioDir, "../../..")
+const require = createRequire(import.meta.url)
+
+const resolveWasmEngineDistDir = (): string | null => {
+    const localDist = resolve(studioDir, "../../studio/core-wasm/dist")
+    if (existsSync(resolve(localDist, "wasm"))) {
+        return localDist
+    }
+    const candidates = [
+        resolve(studioDir, "node_modules/@opendaw/studio-core-wasm/dist"),
+        resolve(repoRoot, "node_modules/@opendaw/studio-core-wasm/dist")
+    ]
+    try {
+        const entryPath = require.resolve("@opendaw/studio-core-wasm")
+        candidates.unshift(dirname(entryPath))
+    } catch {
+        // Fall back to direct node_modules candidates.
+    }
+    for (const candidate of candidates) {
+        if (existsSync(resolve(candidate, "wasm"))) {
+            return candidate
+        }
+    }
+    return null
+}
+
+const isMasteringWasmAvailable = (): boolean =>
+    existsSync(resolve(studioDir, "../../studio/matchering/dist/device_mastering.wasm"))
+
+export default defineConfig(({command, mode}) => {
     const uuid = generateUUID()
     console.debug(uuid)
 
-    const env = process.env.NODE_ENV as BuildInfo["env"]
+    const env = (command === "build" ? "production" : "development") as BuildInfo["env"]
     const date = Date.now()
-    const certsExist = existsSync(resolve(__dirname, "../../../certs/localhost-key.pem"))
-        && existsSync(resolve(__dirname, "../../../certs/localhost.pem"))
-
-    // Determine base path for production CI builds
-    const isCI = process.env.CI === "true"
-    const branchName = process.env.BRANCH_NAME || "main"
-    const envFolder = process.env.DEPLOY_ENV || (branchName === "main" ? "main" : "dev")
-    const base = (command === "build" && isCI) ? `/${envFolder}/releases/${uuid}/` : "/"
+    const isWebCarrier =
+        mode === "web" ||
+        mode === "web-release" ||
+        process.env.NIMI_APP_CARRIER === "web"
+    const outDir = resolve(
+        repoRoot,
+        isWebCarrier ? "packages/app/studio/dist-web" : "packages/app/studio/dist"
+    )
+    const masteringWasmAvailable = isMasteringWasmAvailable()
 
     return {
-        base,
+        base: command === "build" ? "./" : "/",
         define: {
-            "import.meta.env.BUILD_UUID": JSON.stringify(uuid)
+            "import.meta.env.BUILD_UUID": JSON.stringify(uuid),
+            "import.meta.env.VITE_NIMI_MODE": JSON.stringify("1"),
+            "__OPENDAW_MASTERING_WASM_AVAILABLE__": JSON.stringify(masteringWasmAvailable)
         },
         resolve: {
-            alias: {
-                "@": resolve(__dirname, "./src")
-            }
+            dedupe: [
+                "@opendaw/lib-box",
+                "@opendaw/lib-dsp",
+                "@opendaw/lib-fusion",
+                "@opendaw/lib-midi",
+                "@opendaw/lib-runtime",
+                "@opendaw/lib-std",
+                "@opendaw/studio-adapters",
+                "@opendaw/studio-boxes",
+                "@opendaw/studio-core"
+            ],
+            alias: [
+                {find: "@", replacement: resolve(studioDir, "./src")},
+                {find: /^@opendaw\/lib-box$/, replacement: resolve(repoRoot, "packages/lib/box/dist/index.js")},
+                {find: /^@opendaw\/lib-dsp$/, replacement: resolve(repoRoot, "packages/lib/dsp/dist/index.js")},
+                {find: /^@opendaw\/lib-fusion$/, replacement: resolve(repoRoot, "packages/lib/fusion/dist/index.js")},
+                {find: /^@opendaw\/lib-midi$/, replacement: resolve(repoRoot, "packages/lib/midi/dist/index.js")},
+                {find: /^@opendaw\/lib-runtime$/, replacement: resolve(repoRoot, "packages/lib/runtime/dist/index.js")},
+                {find: /^@opendaw\/lib-std$/, replacement: resolve(repoRoot, "packages/lib/std/dist/index.js")},
+                {find: /^@opendaw\/studio-adapters$/, replacement: resolve(repoRoot, "packages/studio/adapters/dist/index.js")},
+                {find: /^@opendaw\/studio-boxes$/, replacement: resolve(repoRoot, "packages/studio/boxes/dist/index.js")},
+                {find: /^@opendaw\/studio-core$/, replacement: resolve(repoRoot, "packages/studio/core/dist/index.js")}
+            ]
         },
         optimizeDeps: {
-            exclude: ["@ffmpeg/ffmpeg", "@ffmpeg/util", "monaco-editor", "onnxruntime-web",
-                "@opendaw/studio-icons", "@opendaw/studio-markdown", "@opendaw/studio-scrollbars"]
+            exclude: [
+                "@ffmpeg/ffmpeg",
+                "@ffmpeg/util",
+                "monaco-editor",
+                "@opendaw/studio-core-wasm",
+                "@opendaw/studio-icons",
+                "@opendaw/studio-markdown",
+                "@opendaw/studio-scrollbars"
+            ]
         },
         build: {
+            outDir,
+            emptyOutDir: true,
             target: "esnext",
             minify: true,
-            sourcemap: true,
-            modulePreload: false, // Disable modulepreload polyfill injection
+            sourcemap: false,
+            modulePreload: false,
             rollupOptions: {
                 input: {
-                    main: resolve(__dirname, "index.html"),
-                    "overlay-preview": resolve(__dirname, "overlay-preview.html")
+                    main: resolve(studioDir, "index.html")
                 },
                 output: {
                     format: "es",
@@ -58,77 +119,61 @@ export default defineConfig(({command}) => {
         },
         clearScreen: false,
         server: {
-            port: 8080,
-            host: certsExist ? true : "localhost", // network-reachable only over HTTPS
-            https: command === "serve" && certsExist ? {
-                key: readFileSync(resolve(__dirname, "../../../certs/localhost-key.pem")),
-                cert: readFileSync(resolve(__dirname, "../../../certs/localhost.pem"))
-            } : undefined,
+            port: 4415,
+            host: "127.0.0.1",
+            strictPort: true,
             headers: {
                 "Cross-Origin-Opener-Policy": "same-origin",
                 "Cross-Origin-Embedder-Policy": "require-corp",
-                "Cross-Origin-Resource-Policy": "cross-origin"
+                "Cross-Origin-Resource-Policy": "same-origin"
             },
             fs: {
-                // Allow serving files from the entire workspace
-                allow: [resolve(__dirname, "../../../")]
-            },
-            proxy: {
-                "/manuals": {target: `${certsExist ? "https" : "http"}://localhost:8081`, secure: false}
+                allow: [repoRoot]
             },
             hmr: {
                 overlay: false
             }
         },
         preview: {
-            port: 8080,
-            host: "localhost",
-            https: certsExist ? {
-                key: readFileSync(resolve(__dirname, "../../../certs/localhost-key.pem")),
-                cert: readFileSync(resolve(__dirname, "../../../certs/localhost.pem"))
-            } : undefined,
+            port: 4415,
+            host: "127.0.0.1",
             headers: {
                 "Cross-Origin-Opener-Policy": "same-origin",
                 "Cross-Origin-Embedder-Policy": "require-corp",
-                "Cross-Origin-Resource-Policy": "cross-origin"
+                "Cross-Origin-Resource-Policy": "same-origin"
             }
         },
         plugins: [
-            crossOriginIsolation(),
-            viteCompression({
-                algorithm: "brotliCompress",
-                // the onnx runtime (Neural Demux) is left out, too large to brotli at every build
-                filter: (file: string) => /\.(js|mjs|json|css|html|wasm)$/i.test(file) && !/ort-wasm.*\.wasm$/i.test(file)
+            nimiAppVitePlugin({
+                root: repoRoot,
+                ...(isWebCarrier ? {env: {NIMI_APP_CARRIER: "web"}} : {})
             }),
             {
                 name: "generate-date-json",
                 buildStart() {
-                    const outputPath = resolve(__dirname, "public", "build-info.json")
+                    const outputPath = resolve(studioDir, "public", "build-info.json")
                     writeFileSync(outputPath, JSON.stringify({date, uuid, env} satisfies BuildInfo, null, 2))
                     console.debug(`Build info written to: ${outputPath}`)
                 }
             },
             {
-                // The WASM engine binaries (built by @opendaw/studio-core-wasm's build-wasm.sh into its
-                // dist/wasm/) served under /wasm-engine/: live from the package dist in dev (so a Rust rebuild
-                // is picked up without restarting), copied into the bundle at build. When they are absent
-                // (e.g. a CI runner without the Rust toolchain) the studio still builds; the engine toggle
-                // then reports the WASM engine as unavailable.
                 name: "wasm-engine-assets",
                 configureServer(server) {
-                    const sourceDir = resolve(__dirname, "../../studio/core-wasm/dist")
+                    const sourceDir = resolveWasmEngineDistDir()
                     server.middlewares.use("/wasm-engine", (req, res, next) => {
+                        if (sourceDir === null) {return next()}
                         const name = (req.url ?? "").split("?")[0].replace(/^\//, "")
                         const file = resolve(sourceDir, name)
                         if (!isWasmEngineAsset(name) || !existsSync(file)) {return next()}
                         res.setHeader("Content-Type", "application/wasm")
-                        res.setHeader("Cache-Control", "no-store") // a Rust rebuild must never be shadowed by a cached wasm
+                        res.setHeader("Cross-Origin-Resource-Policy", "same-origin")
+                        res.setHeader("Cache-Control", "no-store")
                         res.end(readFileSync(file))
                     })
                 },
                 generateBundle() {
-                    const sourceDir = resolve(__dirname, "../../studio/core-wasm/dist")
-                    if (!existsSync(resolve(sourceDir, "wasm"))) {
+                    const sourceDir = resolveWasmEngineDistDir()
+                    if (sourceDir === null || !existsSync(resolve(sourceDir, "wasm"))) {
                         console.warn("wasm-engine-assets: no artifacts found, skipping")
                         return
                     }
@@ -143,10 +188,9 @@ export default defineConfig(({command}) => {
                 }
             },
             {
-                // The generated scripting docs live in packages/studio/docs, deployed as their own folder
                 name: "scripting-docs",
                 configureServer(server) {
-                    const docsDir = resolve(__dirname, "../../studio/docs")
+                    const docsDir = resolve(studioDir, "../../studio/docs")
                     const types: Record<string, string> = {
                         ".html": "text/html; charset=utf-8",
                         ".js": "text/javascript",
@@ -159,32 +203,12 @@ export default defineConfig(({command}) => {
                     server.middlewares.use((request, response, next) => {
                         const url = (request.url ?? "").split("?")[0]
                         if (!url.startsWith("/docs/")) {return next()}
-                        const path = resolve(docsDir, decodeURIComponent(url.slice("/docs/".length)))
-                        if (!path.startsWith(docsDir) || !existsSync(path)) {return next()}
-                        const file = statSync(path).isDirectory() ? resolve(path, "index.html") : path
+                        const filePath = resolve(docsDir, decodeURIComponent(url.slice("/docs/".length)))
+                        if (!filePath.startsWith(docsDir) || !existsSync(filePath)) {return next()}
+                        const file = statSync(filePath).isDirectory() ? resolve(filePath, "index.html") : filePath
                         if (!existsSync(file)) {return next()}
                         response.setHeader("Content-Type", types[extname(file)] ?? "application/octet-stream")
                         response.end(readFileSync(file))
-                    })
-                }
-            },
-            {
-                name: "spa",
-                configureServer(server) {
-                    server.middlewares.use((req, res, next) => {
-                        const url: string | undefined = req.url
-                        if (url !== undefined && url.startsWith("/manuals")) {return next()}
-                        if (url !== undefined && url.indexOf(".") === -1 && !url.startsWith("/@vite/")) {
-                            if (url === "/overlay-preview") {
-                                const previewPath = resolve(__dirname, "overlay-preview.html")
-                                res.end(readFileSync(previewPath))
-                            } else {
-                                const indexPath = resolve(__dirname, "index.html")
-                                res.end(readFileSync(indexPath))
-                            }
-                        } else {
-                            next()
-                        }
                     })
                 }
             }
@@ -192,14 +216,13 @@ export default defineConfig(({command}) => {
     }
 })
 
-// The artifacts live under public/wasm/ (engine.wasm + sine.wasm) and public/wasm/plugins/ (device_*.wasm).
 const isWasmEngineAsset = (name: string): boolean =>
     name.startsWith("wasm/") && name.endsWith(".wasm") && !name.includes("..")
 
 const generateUUID = () => {
     const format = crypto.getRandomValues(new Uint8Array(16))
-    format[6] = (format[6] & 0x0f) | 0x40 // Version 4 (random)
-    format[8] = (format[8] & 0x3f) | 0x80 // Variant 10xx for UUID
+    format[6] = (format[6] & 0x0f) | 0x40
+    format[8] = (format[8] & 0x3f) | 0x80
     const hex: string[] = []
     for (let i = 0; i < 256; i++) {hex[i] = (i + 0x100).toString(16).substring(1)}
     return hex[format[0]] + hex[format[1]] +

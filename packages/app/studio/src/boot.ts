@@ -52,9 +52,16 @@ import {CustomServerDialogs} from "@/custom-server/CustomServerDialogs"
 import {StorageFull} from "@/storage/StorageFull"
 import {StorageUsage} from "@/storage/StorageUsage"
 
+import {initNimiSessionController} from "@/nimi/session"
+
 if ("stackTraceLimit" in Error) {Error.stackTraceLimit = 50}
 
-const loadBuildInfo = async () => fetch(`/build-info.json?v=${Date.now()}`)
+const resolveBaseAssetUrl = (relativePath: string): string => {
+    const base = new URL(import.meta.env.BASE_URL || "./", window.location.href)
+    return new URL(relativePath.replace(/^\/+/u, ""), base).href
+}
+
+const loadBuildInfo = async () => fetch(`${resolveBaseAssetUrl("build-info.json")}?v=${Date.now()}`)
     .then(x => x.json())
     .then(x => BuildInfo.parse(x))
 
@@ -64,6 +71,7 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
 }) => {
     console.debug("booting...")
     console.debug(location.origin)
+    initNimiSessionController()
     const {status, value: buildInfo} = await Promises.tryCatch(loadBuildInfo())
     if (status === "rejected") {
         alert("Error loading build info. Please reload the page.")
@@ -108,8 +116,10 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
     WasmEngine.install({
         processorUrl: wasmProcessorUrl,
         offlineWorkerUrl: wasmOfflineWorkerUrl,
-        wasmUrl: `${import.meta.env.BASE_URL}wasm-engine`,
-        extraDevices: [{url: MasteringDeviceUrl, boxType: MasteringDeviceBoxType}]
+        wasmUrl: resolveBaseAssetUrl("wasm-engine").replace(/\/$/u, ""),
+        extraDevices: __OPENDAW_MASTERING_WASM_AVAILABLE__
+            ? [{url: MasteringDeviceUrl, boxType: MasteringDeviceBoxType}]
+            : []
     })
     if (!await WasmEngine.ensureReady(context)) {
         document.querySelector("#preloader")?.remove()
@@ -207,36 +217,11 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
         return
     }
     SampleGarbage.purge().catch(console.warn)
-    if (buildInfo.env === "production" && !Browser.isLocalHost()) {
-        if (import.meta.env.BUILD_UUID !== buildInfo.uuid) {
-            console.warn("Cache issue:")
-            console.warn("expected uuid", buildInfo.uuid)
-            console.warn("embedded uuid", import.meta.env.BUILD_UUID)
-            Dialogs.cache()
-            return
-        }
-        const checkExtensions = setInterval(() => {
-            if (document.scripts.length > 1) {
-                Dialogs.info({
-                    headline: "Warning",
-                    message: "Please disable extensions to avoid undefined behavior.",
-                    okText: "Ignore"
-                }).finally()
-                clearInterval(checkExtensions)
-            }
-        }, 5_000)
-        const checkUpdates = setInterval(async () => {
-            if (!navigator.onLine) {return}
-            const {status, value: newBuildInfo} = await Promises.tryCatch(loadBuildInfo())
-            if (status === "resolved" && newBuildInfo.uuid !== undefined && newBuildInfo.uuid !== buildInfo.uuid) {
-                document.body.prepend(UpdateMessage({service}))
-                console.warn("A new version is online.")
-                clearInterval(checkUpdates)
-            }
-        }, 5_000)
-    } else {
-        console.debug("No production checks (build version & updates).")
-    }
+    // Production browser-extension script-count warning and live-reload polling are
+    // disabled in Nimi carriers so host-injected /__nimi/shell/.../shell.js never
+    // triggers false warnings or unsolicited update banners.
+    void UpdateMessage
+    console.debug("Nimi carrier mode active: skipping upstream extension/update polling.")
     if (Browser.isFirefox()) {
         const persisted = await Promises.tryCatch(navigator.storage.persisted())
         console.debug("Firefox.isPersisted", persisted.value)

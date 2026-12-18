@@ -1,0 +1,298 @@
+@use "@/colors"
+
+component
+  position: fixed
+  top: 2.55em
+  right: 0
+  bottom: 1.55em
+  width: 25rem
+  max-width: calc(100vw - 1rem)
+  z-index: 9500
+  display: flex
+  flex-direction: column
+  background-color: var(--color-panel-background-dark)
+  border-left: 1px solid rgba(white, 0.12)
+  box-shadow: -8px 0 28px rgba(black, 0.45)
+  color: var(--color-bright)
+  font-size: 0.78rem
+  overflow: hidden
+
+  &.closed
+    display: none
+
+  > .drawer-header
+    display: flex
+    align-items: center
+    justify-content: space-between
+    gap: 0.5rem
+    padding: 0.6rem 0.75rem
+    border-bottom: 1px solid rgba(white, 0.08)
+    background-color: rgba(black, 0.22)
+
+    > .title-group
+      display: flex
+      flex-direction: column
+      gap: 0.15rem
+
+      > h4
+        font-size: 0.82rem
+        font-weight: 500
+        color: var(--color-bright)
+
+      > .subtitle
+        font-size: 0.68rem
+        color: var(--color-gray)
+
+    > button.close-btn
+      appearance: none
+      border: 1px solid rgba(white, 0.14)
+      background: rgba(white, 0.04)
+      color: var(--color-bright)
+      border-radius: 4px
+      padding: 0.2rem 0.55rem
+      cursor: pointer
+      font: inherit
+
+      &:hover
+        background: rgba(white, 0.12)
+
+  > .drawer-tabs
+    display: grid
+    grid-template-columns: repeat(3, 1fr)
+    gap: 0.25rem
+    padding: 0.45rem 0.6rem
+    border-bottom: 1px solid rgba(white, 0.08)
+    background-color: rgba(black, 0.14)
+
+    > button.tab-btn
+      appearance: none
+      border: 1px solid transparent
+      border-radius: 4px
+      background: transparent
+      color: var(--color-gray)
+      padding: 0.35rem 0.4rem
+      cursor: pointer
+      font: inherit
+      font-size: 0.72rem
+      white-space: nowrap
+
+      &:hover
+        background: rgba(white, 0.06)
+        color: var(--color-bright)
+
+      &.active
+        background: rgba(white, 0.1)
+        border-color: rgba(white, 0.16)
+        color: var(--color-bright)
+        font-weight: 500
+
+  > .drawer-body
+    flex: 1 1 auto
+    min-height: 0
+    overflow-y: auto
+    padding: 0.7rem 0.75rem
+    display: flex
+    flex-direction: column
+    gap: 0.65rem
+    scrollbar-width: thin
+
+  .pane
+    display: flex
+    flex-direction: column
+    gap: 0.65rem
+    flex: 1 1 auto
+    min-height: 0
+
+    &.hidden
+      display: none
+
+  .card
+    display: flex
+    flex-direction: column
+    gap: 0.5rem
+    padding: 0.65rem
+    border-radius: 6px
+    background: rgba(white, 0.03)
+    border: 1px solid rgba(white, 0.08)
+
+  .slot-row
+    display: flex
+    align-items: center
+    justify-content: space-between
+    gap: 0.5rem
+    flex-wrap: wrap
+
+    > .slot-label
+      font-size: 0.72rem
+      color: var(--color-gray)
+      font-weight: 500
+
+  .context-pill
+    font-size: 0.7rem
+    color: var(--color-gray)
+    padding: 0.35rem 0.5rem
+    border-radius: 4px
+    background: rgba(black, 0.24)
+    border: 1px solid rgba(white, 0.07)
+
+  .quick-prompts
+    display: flex
+    flex-wrap: wrap
+    gap: 0.35rem
+
+    > button
+      appearance: none
+      border: 1px solid rgba(white, 0.12)
+      background: rgba(white, 0.04)
+      color: var(--color-bright)
+      border-radius: 999px
+      padding: 0.2rem 0.55rem
+      font-size: 0.68rem
+      cursor: pointer
+
+      &:hover
+        background: rgba(white, 0.12)
+
+  .messages
+    flex: 1 1 12rem
+    min-height: 10rem
+    max-height: 24rem
+    overflow-y: auto
+    display: flex
+    flex-direction: column
+    gap: 0.5rem
+    padding: 0.5rem
+    border-radius: 6px
+    background: rgba(black, 0.26)
+    border: 1px solid rgba(white, 0.07)
+    scrollbar-width: thin
+
+    .empty-hint
+      color: var(--color-gray)
+      font-size: 0.72rem
+      line-height: 1.45
+
+    .msg
+      padding: 0.45rem 0.55rem
+      border-radius: 6px
+      font-size: 0.74rem
+      line-height: 1.45
+      white-space: pre-wrap
+      word-break: break-word
+
+      &.user
+        background: rgba(white, 0.09)
+        align-self: flex-end
+        max-width: 92%
+
+      &.assistant
+        background: rgba(80, 160, 255, 0.1)
+        border: 1px solid rgba(80, 160, 255, 0.22)
+        align-self: flex-start
+        max-width: 96%
+
+  textarea, input[type="text"], select
+    width: 100%
+    border: 1px solid rgba(white, 0.14)
+    border-radius: 5px
+    background: rgba(black, 0.35)
+    color: var(--color-bright)
+    padding: 0.45rem 0.55rem
+    font: inherit
+    font-size: 0.75rem
+    outline: none
+    resize: vertical
+
+    &:focus
+      border-color: var(--color-blue)
+
+  .row-actions
+    display: flex
+    align-items: center
+    gap: 0.45rem
+    flex-wrap: wrap
+
+  button.primary-btn, button.secondary-btn, button.danger-btn
+    appearance: none
+    border-radius: 5px
+    padding: 0.38rem 0.7rem
+    font: inherit
+    font-size: 0.73rem
+    cursor: pointer
+    border: 1px solid transparent
+
+    &:disabled
+      opacity: 0.45
+      cursor: not-allowed
+
+  button.primary-btn
+    background: var(--color-blue)
+    color: #0b1116
+    font-weight: 500
+
+    &:hover:not(:disabled)
+      filter: brightness(1.08)
+
+  button.secondary-btn
+    background: rgba(white, 0.07)
+    border-color: rgba(white, 0.14)
+    color: var(--color-bright)
+
+    &:hover:not(:disabled)
+      background: rgba(white, 0.14)
+
+  button.danger-btn
+    background: rgba(255, 92, 92, 0.14)
+    border-color: rgba(255, 92, 92, 0.35)
+    color: #ff9c9c
+
+    &:hover:not(:disabled)
+      background: rgba(255, 92, 92, 0.25)
+
+  .status-line
+    font-size: 0.7rem
+    color: var(--color-gray)
+    line-height: 1.4
+
+    &.error
+      color: #ff9c9c
+
+    &.ok
+      color: var(--color-green)
+
+  .field-label
+    font-size: 0.7rem
+    color: var(--color-gray)
+
+  .inline-row
+    display: flex
+    align-items: center
+    justify-content: space-between
+    gap: 0.5rem
+
+  .archive-list
+    display: flex
+    flex-direction: column
+    gap: 0.45rem
+
+  .archive-item
+    display: flex
+    flex-direction: column
+    gap: 0.3rem
+    padding: 0.55rem
+    border-radius: 5px
+    background: rgba(black, 0.24)
+    border: 1px solid rgba(white, 0.08)
+
+    > .archive-title
+      font-weight: 500
+      font-size: 0.76rem
+      color: var(--color-bright)
+
+    > .archive-meta
+      font-size: 0.68rem
+      color: var(--color-gray)
+
+  audio.preview-player
+    width: 100%
+    height: 2rem

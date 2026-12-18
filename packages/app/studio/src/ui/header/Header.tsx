@@ -25,6 +25,7 @@ import {MidiButton} from "@/ui/header/MidiButton"
 import {ScreenRecordButton} from "@/ui/header/ScreenRecordButton"
 import {TourAnchors} from "@/ui/tour/TourAnchors"
 import {Checkbox} from "@/ui/components/Checkbox"
+import {NimiDrawerState} from "@/nimi/drawer-state"
 
 const className = Html.adoptStyleSheet(css, "Header")
 
@@ -152,6 +153,17 @@ export const Header = ({lifecycle, service}: Construct) => {
                                 }))}
                             appearance={{framed: true, landscape: true}}/>
             </div>
+            <hr/>
+            <button type="button"
+                    className="nimi-ai-toggle"
+                    title="Toggle Nimi AI Producer Studio (Arrangement, Audio AI & PC Archive)"
+                    onclick={() => NimiDrawerState.toggle()}
+                    onInit={element => lifecycle.own(
+                        NimiDrawerState.isOpen.catchupAndSubscribe(owner =>
+                            element.classList.toggle("active", owner.getValue())))}>
+                <Icon symbol={IconSymbol.Robot}/>
+                <span>AI Studio</span>
+            </button>
             <hr/>
             <PerformanceStats lifecycle={lifecycle} service={service}/>
             <ScreenRecordButton lifecycle={lifecycle} recorder={service.screenRecorder}/>

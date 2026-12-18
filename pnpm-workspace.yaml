@@ -1,0 +1,19 @@
+packages:
+  - "packages/app/studio"
+  - "packages/config/*"
+  - "packages/lib/*"
+  - "packages/studio/*"
+  - "!packages/lib/inference"
+  - "!packages/studio/core-wasm"
+  - "!packages/studio/sdk"
+linkWorkspacePackages: deep
+preferWorkspacePackages: true
+hoistWorkspacePackages: true
+shamefullyHoist: true
+onlyBuiltDependencies:
+  - esbuild
+overrides:
+  "@nimiplatform/app-shell": "file:../../../nimi/.local/tarballs/nimiplatform-app-shell-0.26.0.tgz"
+  "@nimiplatform/app-tools": "file:../../../nimi/.local/tarballs/nimiplatform-app-tools-0.17.0.tgz"
+  "@opendaw/studio-enums": "0.1.16"
+  "typescript": "5.9.3"

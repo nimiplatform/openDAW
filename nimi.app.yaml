@@ -1,0 +1,64 @@
+schema_version: 2
+app_id: io.github.nimiplatform.opendaw
+profile: standalone
+manifest_role: submitted-input
+carriers:
+  - managed-web
+  - web
+locales:
+  en:
+    display_name: openDAW Studio
+    summary: Full-featured digital audio workstation for sequencing, synthesis, mixing, and mastering, enhanced with Nimi AI Producer coaching, optional loop generation, stem separation, and Nimi PC project archiving.
+  zh:
+    display_name: openDAW 音乐工作站
+    summary: 功能完整的开源数字音频工作站（DAW），支持编曲、合成、混音与音频处理，集成 Nimi AI 音乐制作人助手、可选循环乐段生成、分轨分离与 Nimi PC 工程归档。
+surface_tone: auto
+access_mode: guest-preview
+public_slug: opendaw
+routing_mode: spa
+cross_origin_isolation: true
+app_access:
+  - runtime.consume
+ai_slots:
+  - slot_id: producer
+    capability_contract: text.generate
+    label: AI Music Producer & Arranger
+    description: Grounded chord progressions, arrangement plans, BPM/key ideas, and mixing or synthesis coaching based on the active openDAW project.
+    required: true
+  - slot_id: compose
+    capability_contract: music.generate
+    label: AI Loop & Backing Track Generator
+    description: Optional music generation model to synthesize original loops or backing tracks and import them directly onto a new timeline track.
+    required: false
+  - slot_id: separate
+    capability_contract: audio.separate
+    label: AI Stem Separator
+    description: Optional audio separation model to split songs into vocals, background, drums, bass, and other stems as individual openDAW Tape tracks.
+    required: false
+remote_access:
+  mode: direct
+storage_policy:
+  kind: nimi-mediated-default
+build:
+  output_dir: packages/app/studio/dist
+  build_command: pnpm run build
+  test_command: pnpm run test:app
+  targets:
+    desktop-universal:
+      payload_path: packages/app/studio/dist
+      runtime_entry: payload/index.html
+      build_command: pnpm run build
+    web:
+      payload_path: packages/app/studio/dist-web
+      runtime_entry: payload/index.html
+      build_command: pnpm run build:web
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:4415
+  web:
+    command: pnpm run dev:web
+    local_port: 4415
+metadata:
+  icon: assets/icon.png
+  homepage_url: https://github.com/andremichelle/openDAW
+  support_url: https://github.com/nimiplatform/openDAW/issues

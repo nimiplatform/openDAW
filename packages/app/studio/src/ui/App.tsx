@@ -36,15 +36,17 @@ import {DemoModeRoute, DevicePreviewRoute} from "@/service/StudioNavigation"
 import {SampleEditorPage} from "@/ui/pages/SampleEditorPage"
 import {SampleEditorRoute} from "@/service/SampleEditorService"
 import {ContestPage} from "@/ui/pages/contest/ContestPage"
+import {NimiStudioDrawer} from "@/nimi/NimiStudioDrawer"
 
 const StandaloneRoutes: ReadonlySet<string> = new Set([SampleEditorRoute])
 
 export const App = (service: StudioService) => {
     const terminator = new Terminator()
     const favicon = document.querySelector<HTMLLinkElement>("link[rel='icon']")
+    const baseUrl = import.meta.env.BASE_URL || "./"
     if (isDefined(favicon)) {
         terminator.own(service.roomAwareness.catchupAndSubscribe(owner =>
-            favicon.href = isDefined(owner.getValue()) ? "/favicon-live.svg" : "/favicon.svg"))
+            favicon.href = isDefined(owner.getValue()) ? `${baseUrl}favicon-live.svg` : `${baseUrl}favicon.svg`))
     }
     const header: HTMLElement = <Header lifecycle={new Terminator()} service={service}/>
     const footer: HTMLElement = <Footer lifecycle={terminator} service={service}/>
@@ -60,11 +62,7 @@ export const App = (service: StudioService) => {
             <Router
                 runtime={terminator}
                 service={service}
-                fallback={() => (
-                    <div style={{flex: "1 0 0", display: "flex", justifyContent: "center", alignItems: "center"}}>
-                        <span style={{fontSize: "50vmin"}}>404</span>
-                    </div>
-                )}
+                fallback={(context) => WorkspacePage(context)}
                 routes={[
                     {path: "/", factory: WorkspacePage, reuse: true},
                     {path: "/create", factory: WorkspacePage, reuse: true},
@@ -107,6 +105,7 @@ export const App = (service: StudioService) => {
                 ]}
             />
             <ChatOverlay lifecycle={terminator} service={service}/>
+            <NimiStudioDrawer lifecycle={terminator} service={service}/>
             {footer}
         </Frag>
     )

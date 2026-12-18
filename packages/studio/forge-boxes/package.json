@@ -8,9 +8,9 @@
   },
   "scripts": {
     "lint": "eslint \"**/*.ts\"",
-    "format": "prettier --write \"../boxes/src/**/*.ts\" --ignore-path /dev/null",
-    "clear": "rm -rf ../boxes/src/*",
-    "build": "npm run clear && npx tsx src/forge.ts && npm run format",
+    "format": "prettier --write \"../boxes/src/**/*.ts\"",
+    "clear": "node -e \"const fs=require('node:fs');fs.rmSync('../boxes/src',{recursive:true,force:true});fs.mkdirSync('../boxes/src',{recursive:true});\"",
+    "build": "pnpm run clear && tsx src/forge.ts",
     "test": "echo \"No tests to run\""
   },
   "dependencies": {

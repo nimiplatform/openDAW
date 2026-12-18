@@ -1,6 +1,6 @@
 {
   "name": "opendaw",
-  "version": "0.0.0",
+  "version": "0.5.2",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "engines": {
@@ -9,20 +9,34 @@
   "scripts": {
     "cert": "bash ./scripts/cert.sh",
     "clean": "bash ./scripts/clean.sh",
-    "build": "turbo build --output-logs=full",
+    "build:packages": "turbo build --filter=@opendaw/app-studio... --filter=!@opendaw/app-studio --filter=!@opendaw/studio-matchering",
+    "build": "pnpm run build:packages && tsc -p packages/app/studio/tsconfig.json --noEmit && node packages/app/studio/node_modules/vite/bin/vite.js build packages/app/studio",
+    "build:web": "pnpm run build:packages && tsc -p packages/app/studio/tsconfig.json --noEmit && node packages/app/studio/node_modules/vite/bin/vite.js build packages/app/studio --mode web",
+    "build:web-release": "pnpm run build:packages && tsc -p packages/app/studio/tsconfig.json --noEmit && node packages/app/studio/node_modules/vite/bin/vite.js build packages/app/studio --mode web-release",
     "build-wasm": "npm run build:wasm -w @opendaw/studio-core-wasm",
+    "check": "nimi-app check",
+    "dev": "nimi-app dev --shell electron",
+    "dev:renderer": "node packages/app/studio/node_modules/vite/bin/vite.js packages/app/studio --host 127.0.0.1 --port 4415 --strictPort",
+    "dev:web": "node packages/app/studio/node_modules/vite/bin/vite.js packages/app/studio --host 127.0.0.1 --port 4415 --strictPort",
     "dev:studio": "turbo run dev --filter=@opendaw/app-studio",
     "dev:lab": "turbo run dev --filter=@opendaw/lab",
     "dev:manual": "turbo run dev --filter=@opendaw/manual",
     "dev:yjs-server": "turbo run dev --filter=yjs-server",
-    "test": "turbo run test test:rust --concurrency=1",
+    "pack": "nimi-app pack",
+    "sync": "nimi-app sync",
+    "test": "vitest run --config packages/app/studio/vitest.config.ts",
+    "test:app": "vitest run --config packages/app/studio/vitest.config.ts",
     "lint": "turbo run lint",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
     "publish-sdk": "lerna publish",
-    "publish-sdk-beta": "lerna publish prerelease --preid beta --dist-tag next"
+    "publish-sdk-beta": "lerna publish prerelease --preid beta --dist-tag next",
+    "dev:shell": "nimi-app dev"
+  },
+  "dependencies": {
+    "@nimiplatform/sdk": "^0.26.0",
+    "@nimiplatform/app-shell": "^0.26.0"
   },
   "devDependencies": {
-    "@anthropic-ai/sdk": "^0.115.0",
     "@types/ssh2-sftp-client": "^9.0.5",
     "@typescript-eslint/eslint-plugin": "^7.1.0",
     "@typescript-eslint/parser": "^7.1.0",
@@ -32,16 +46,19 @@
     "preact": "^10.29.8",
     "prettier": "^3.6.2",
     "ssh2-sftp-client": "^12.0.1",
-    "ts-node": "^10.1.0",
+    "ts-node": "^10.9.2",
+    "tsx": "^4.19.0",
     "turbo": "^2.8.9",
     "typescript": "^5.9.2",
-    "vitest": "^3.1.3"
+    "vitest": "^3.1.3",
+    "@nimiplatform/app-tools": "^0.17.0",
+    "@nimiplatform/nimi-coding": "^0.7.1"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/andremichelle/opendaw"
+    "url": "https://github.com/nimiplatform/openDAW"
   },
-  "packageManager": "npm@11.4.2",
+  "packageManager": "pnpm@10.34.9",
   "workspaces": [
     "packages/**/*"
   ]

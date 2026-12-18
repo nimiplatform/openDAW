@@ -7,7 +7,9 @@
 CLAUDE.local.md
 node_modules
 dist
+dist-web
 dist-ssr
+.nimi/local/
 server/dist
 public/dist
 public/build-info.json
@@ -32,3 +34,5 @@ packages/app/studio/.env
 /announcements/temp.txt
 /tmp/
 /packages/studio/docs/scripting/
+
+**/.vite/

@@ -5,8 +5,11 @@ declare module "*.sass?inline" {
     export default css
 }
 
+declare const __OPENDAW_MASTERING_WASM_AVAILABLE__: boolean
+
 interface ImportMetaEnv {
     readonly BUILD_UUID: string
+    readonly VITE_NIMI_MODE?: string
 }
 
 interface ImportMeta {

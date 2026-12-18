@@ -26,6 +26,16 @@ each other.
 
 ---
 
+## Nimi Adaptation
+
+- **Upstream repository:** https://github.com/andremichelle/openDAW
+- **Upstream baseline commit:** `8984bf5adf302d12e2da3a00200fc24e086d946e`
+- **License:** AGPL-3.0-or-later (preserved unchanged)
+- **Carriers:** `managed-web` (Nimi Desktop) and `web` (Hosted Web) with `cross_origin_isolation: true` and `access_mode: guest-preview`
+- **Nimi capabilities:** Collapsible **Nimi AI Producer Studio** drawer (`producer` `text.generate`, optional `compose` `music.generate`, optional `separate` `audio.separate` replacing browser ONNX Demux WASM), plus explicit **Nimi PC Project Archive** (`.odb` bundles stored in `scope.client.storage.assets` with guest OPFS isolation).
+
+---
+
 ## Open-Source
 
 We are committed to transparency and community-driven development.

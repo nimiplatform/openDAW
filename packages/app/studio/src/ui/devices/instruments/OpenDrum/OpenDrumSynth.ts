@@ -6,7 +6,9 @@ export namespace OpenDrumSynth {
     export const SampleRate = 24000
     // the display draws every hit 6 dB down, so a loud hit stays inside it
     const Headroom = 0.5
-    const ModuleUrl = `${import.meta.env.BASE_URL}wasm-engine/wasm/opendrum_wasm.wasm`
+    const ModuleUrl = typeof window !== "undefined"
+        ? new URL("wasm-engine/wasm/opendrum_wasm.wasm", new URL(import.meta.env.BASE_URL || "./", window.location.href)).href
+        : `${import.meta.env.BASE_URL}wasm-engine/wasm/opendrum_wasm.wasm`
 
     /** What the display's pitch curve follows: the pitch falls by Pitch (and Drift) over Sweep. */
     export type Contour = { readonly pitch: number, readonly sweep: number, readonly drift?: number }

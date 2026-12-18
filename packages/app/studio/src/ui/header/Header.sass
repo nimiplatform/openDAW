@@ -51,3 +51,27 @@ component
   .panel-selector
     .no-project &
       opacity: 0.5
+
+  button.nimi-ai-toggle
+    appearance: none
+    display: inline-flex
+    align-items: center
+    column-gap: 0.35em
+    padding: 0.25em 0.6em
+    border-radius: 4px
+    border: 1px solid rgba(white, 0.14)
+    background: rgba(white, 0.05)
+    color: var(--color-gray)
+    font: inherit
+    font-size: 0.72rem
+    cursor: pointer
+    white-space: nowrap
+
+    &:hover
+      background: rgba(white, 0.12)
+      color: var(--color-bright)
+
+    &.active
+      background: rgba(80, 160, 255, 0.2)
+      border-color: rgba(80, 160, 255, 0.45)
+      color: var(--color-bright)

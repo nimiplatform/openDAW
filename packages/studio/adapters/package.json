@@ -18,7 +18,7 @@
   ],
   "scripts": {
     "generate-exports": "node generate-exports.mjs",
-    "build": "npm run generate-exports && tsc",
+    "build": "pnpm run generate-exports && tsc",
     "lint": "eslint \"**/*.ts\"",
     "test": "vitest run",
     "generate-all-boxes": "npx tsx scripts/generate-all-boxes.ts",

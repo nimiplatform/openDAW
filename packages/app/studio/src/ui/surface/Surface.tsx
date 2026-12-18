@@ -54,6 +54,14 @@ export class Surface implements TerminableOwner {
 
     static dispatchGlobalKey(type: KeyEventType, event: KeyboardEvent): void {
         if (Events.isAutofillEvent(event)) {return}
+        const target = event.target
+        if (target instanceof Element && (
+            target.tagName === "NIMI-SHELL" ||
+            target.tagName === "NIMI-MODEL-PILL" ||
+            target.closest("nimi-shell, nimi-model-pill, [data-nimi-keyboard-guard]") !== null
+        )) {
+            return
+        }
         if (Keyboard.isControlKey(event) && event.code === "KeyA") {
             if (!Events.isTextInput(event.target)) {
                 event.preventDefault()

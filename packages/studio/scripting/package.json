@@ -24,8 +24,8 @@
     "./dist/ScriptWorker.js"
   ],
   "scripts": {
-    "build": "npm run generate-api && tsc && npm run docs",
-    "generate-api": "npx tsx scripts/generate-api.ts",
+    "build": "pnpm run generate-api && tsc",
+    "generate-api": "tsx scripts/generate-api.ts",
     "lint": "eslint \"**/*.ts\"",
     "test": "vitest run",
     "docs": "typedoc && node scripts/docs-postprocess.mjs ../docs/scripting /docs/scripting/"
