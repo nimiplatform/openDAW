@@ -54,6 +54,7 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
     let previewObjectUrl: string | null = null
     let archivedProjects: ReadonlyArray<ArchivedProjectEntry> = []
     let archiveLoadedForSession = false
+    let sessionEpoch = 0
 
     const contextPill: HTMLDivElement = <div className="context-pill"/> as HTMLDivElement
     const messagesContainer: HTMLDivElement = <div className="messages"/> as HTMLDivElement
@@ -210,6 +211,7 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
             setStatus(producerStatus, "Enter a question or pick a quick prompt first.", "error")
             return
         }
+        const epoch = sessionEpoch
         producerInput.value = ""
         const historyBefore = [...producerHistory]
         producerHistory = [...producerHistory, {role: "user", text: prompt}]
@@ -224,12 +226,16 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
             history: historyBefore,
             projectContext: extractProjectContext(service),
             signal: producerAbort.signal,
-            onDelta: (_delta, accumulated) => renderMessages(accumulated)
+            onDelta: (_delta, accumulated) => {
+                if (epoch === sessionEpoch) {renderMessages(accumulated)}
+            }
         })
 
         producerAbort = null
         producerSendBtn.disabled = false
         producerStopBtn.disabled = true
+
+        if (epoch !== sessionEpoch) {return}
 
         if (result.status === "connection-required") {
             producerHistory = historyBefore
@@ -271,6 +277,7 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
         const instrumental = musicInstrumentalCheckbox.checked
         const lyrics = instrumental ? "" : musicLyricsInput.value.trim()
 
+        const epoch = sessionEpoch
         musicAbort = new AbortController()
         musicGenerateBtn.disabled = true
         musicCancelBtn.disabled = false
@@ -283,6 +290,7 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
             instrumental,
             signal: musicAbort.signal,
             onProgress: ({status, progressPercent}) => {
+                if (epoch !== sessionEpoch) {return}
                 const pct = Number.isFinite(progressPercent) && progressPercent > 0
                     ? ` (${Math.round(progressPercent)}%)`
                     : ""
@@ -293,6 +301,8 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
         musicAbort = null
         musicGenerateBtn.disabled = false
         musicCancelBtn.disabled = true
+
+        if (epoch !== sessionEpoch) {return}
 
         if (result.status === "connection-required") {
             setStatus(musicStatus, "")
@@ -337,6 +347,7 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
         const bytes = new Uint8Array(await file.arrayBuffer())
         const mimeType = inferAudioUploadMime(file.name, file.type)
 
+        const epoch = sessionEpoch
         separateAbort = new AbortController()
         separateBtn.disabled = true
         separateCancelBtn.disabled = false
@@ -349,6 +360,7 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
             includeInstrumentParts: true,
             signal: separateAbort.signal,
             onProgress: ({status, progressPercent}) => {
+                if (epoch !== sessionEpoch) {return}
                 const pct = Number.isFinite(progressPercent) && progressPercent > 0
                     ? ` (${Math.round(progressPercent)}%)`
                     : ""
@@ -359,6 +371,8 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
         separateAbort = null
         separateBtn.disabled = false
         separateCancelBtn.disabled = true
+
+        if (epoch !== sessionEpoch) {return}
 
         if (result.status === "connection-required") {
             setStatus(separateStatus, "")
@@ -388,21 +402,26 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
     }
 
     const handleRefreshArchive = async (): Promise<void> => {
+        const epoch = sessionEpoch
         const guard = await requestNimiRuntime({
             feature: "Nimi PC Project Archive",
             action: "storage"
         })
         if (!guard.ok) {
-            setStatus(archiveStatus, "")
+            if (epoch === sessionEpoch) {setStatus(archiveStatus, "")}
             return
         }
+        if (epoch !== sessionEpoch) {return}
         setStatus(archiveStatus, "Loading Nimi PC project archive...")
         try {
-            archivedProjects = await listArchivedProjects(guard.scope.client.storage)
+            const loaded = await listArchivedProjects(guard.scope.client.storage)
+            if (epoch !== sessionEpoch) {return}
+            archivedProjects = loaded
             archiveLoadedForSession = true
             renderArchiveList()
             setStatus(archiveStatus, `${archivedProjects.length} archived project(s) on Nimi PC.`, "ok")
         } catch (error) {
+            if (epoch !== sessionEpoch) {return}
             setStatus(
                 archiveStatus,
                 `Could not load Nimi PC archive: ${error instanceof Error ? error.message : String(error)}`,
@@ -416,26 +435,30 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
             setStatus(archiveStatus, "Open or create a project first before archiving to Nimi PC.", "error")
             return
         }
+        const epoch = sessionEpoch
         const guard = await requestNimiRuntime({
             feature: "Save Project to Nimi PC Archive",
             action: "storage"
         })
         if (!guard.ok) {
-            setStatus(archiveStatus, "")
+            if (epoch === sessionEpoch) {setStatus(archiveStatus, "")}
             return
         }
+        if (epoch !== sessionEpoch) {return}
         archiveSaveBtn.disabled = true
         setStatus(archiveStatus, "Encoding .odb bundle and saving to Nimi PC...")
         try {
             const profile = service.profile
             const ctx = extractProjectContext(service)
             const arrayBuffer = await ProjectBundle.encode(profile, () => undefined)
+            if (epoch !== sessionEpoch) {return}
             const saved = await saveProjectBundleToArchive(guard.scope.client.storage, {
                 name: profile.meta.name || "Untitled",
                 bundleBytes: new Uint8Array(arrayBuffer),
                 bpm: ctx.bpm,
                 trackCount: ctx.tracks.length
             })
+            if (epoch !== sessionEpoch) {return}
             archivedProjects = saved.projects
             archiveLoadedForSession = true
             renderArchiveList()
@@ -445,6 +468,7 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
                 "ok"
             )
         } catch (error) {
+            if (epoch !== sessionEpoch) {return}
             setStatus(
                 archiveStatus,
                 `Archive save failed (local project untouched): ${error instanceof Error ? error.message : String(error)}`,
@@ -456,24 +480,30 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
     }
 
     const handleOpenArchived = async (entry: ArchivedProjectEntry): Promise<void> => {
+        const epoch = sessionEpoch
         const guard = await requestNimiRuntime({
             feature: "Open Archived Project from Nimi PC",
             action: "storage"
         })
         if (!guard.ok) {
-            setStatus(archiveStatus, "")
+            if (epoch === sessionEpoch) {setStatus(archiveStatus, "")}
             return
         }
+        if (epoch !== sessionEpoch) {return}
         if (!await service.projectProfileService.approveLosingChanges()) {return}
+        if (epoch !== sessionEpoch) {return}
         setStatus(archiveStatus, `Loading "${entry.name}" from Nimi PC...`)
         try {
             const bytes = await loadProjectBundleFromArchive(guard.scope.client.storage, entry)
+            if (epoch !== sessionEpoch) {return}
             const exclude = service.projectProfileService.getValue().map(({uuid}) => uuid).unwrapOrUndefined()
             const profile = await ProjectBundle.decode(service, toExactArrayBuffer(bytes), exclude)
+            if (epoch !== sessionEpoch) {return}
             service.projectProfileService.setValue(Option.wrap(profile))
             setStatus(archiveStatus, `Opened "${entry.name}" from Nimi PC.`, "ok")
             refreshProjectContextBanner()
         } catch (error) {
+            if (epoch !== sessionEpoch) {return}
             if (!Errors.isAbort(error)) {
                 setStatus(
                     archiveStatus,
@@ -485,28 +515,33 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
     }
 
     const handleDeleteArchived = async (entry: ArchivedProjectEntry): Promise<void> => {
+        const epoch = sessionEpoch
         const approved = await RuntimeNotifier.approve({
             headline: "Delete Archived Project?",
             message: `Remove "${entry.name}" from your Nimi PC project archive?`,
             approveText: "Delete",
             cancelText: "Cancel"
         })
-        if (!approved) {return}
+        if (!approved || epoch !== sessionEpoch) {return}
         const guard = await requestNimiRuntime({
             feature: "Delete Archived Project",
             action: "storage"
         })
         if (!guard.ok) {
-            setStatus(archiveStatus, "")
+            if (epoch === sessionEpoch) {setStatus(archiveStatus, "")}
             return
         }
+        if (epoch !== sessionEpoch) {return}
         setStatus(archiveStatus, `Removing "${entry.name}"...`)
         try {
-            archivedProjects = await deleteArchivedProject(guard.scope.client.storage, entry.id)
+            const nextProjects = await deleteArchivedProject(guard.scope.client.storage, entry.id)
+            if (epoch !== sessionEpoch) {return}
+            archivedProjects = nextProjects
             archiveLoadedForSession = true
             renderArchiveList()
             setStatus(archiveStatus, `Deleted "${entry.name}" from Nimi PC archive.`, "ok")
         } catch (error) {
+            if (epoch !== sessionEpoch) {return}
             setStatus(
                 archiveStatus,
                 `Delete failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -690,8 +725,18 @@ export const NimiStudioDrawer = ({lifecycle, service}: Construct) => {
         service.projectProfileService.catchupAndSubscribe(() => refreshProjectContextBanner()),
         {
             terminate: onNimiScopeCleared(() => {
-                // Clear only private Nimi PC project archive list caches on explicit sign-out,
-                // revocation, or account switch; never wipe active DAW project or audio engine state.
+                // Clear private Nimi session caches (AI chat transcript, audio previews, PC archive list)
+                // on explicit sign-out, revocation, or account switch; never wipe active DAW project or audio engine state.
+                sessionEpoch += 1
+                producerAbort?.abort()
+                musicAbort?.abort()
+                separateAbort?.abort()
+                producerHistory = []
+                renderMessages()
+                setStatus(producerStatus, "")
+                revokePreview()
+                setStatus(musicStatus, "")
+                setStatus(separateStatus, "")
                 archivedProjects = []
                 archiveLoadedForSession = false
                 renderArchiveList()

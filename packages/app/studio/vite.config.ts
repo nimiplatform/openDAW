@@ -33,6 +33,15 @@ const resolveWasmEngineDistDir = (): string | null => {
     return null
 }
 
+const readRootPackageVersion = (): string => {
+    try {
+        const pkg = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8")) as { version?: unknown }
+        return typeof pkg.version === "string" && pkg.version.trim() ? pkg.version.trim() : "0.0.0"
+    } catch {
+        return "0.0.0"
+    }
+}
+
 const isMasteringWasmAvailable = (): boolean =>
     existsSync(resolve(studioDir, "../../studio/matchering/dist/device_mastering.wasm"))
 
@@ -42,18 +51,22 @@ export default defineConfig(({command, mode}) => {
 
     const env = (command === "build" ? "production" : "development") as BuildInfo["env"]
     const date = Date.now()
+    const isWebRelease = mode === "web-release"
     const isWebCarrier =
         mode === "web" ||
-        mode === "web-release" ||
+        isWebRelease ||
         process.env.NIMI_APP_CARRIER === "web"
     const outDir = resolve(
         repoRoot,
         isWebCarrier ? "packages/app/studio/dist-web" : "packages/app/studio/dist"
     )
+    const releaseVersion = process.env.NIMI_WEB_VERSION?.trim() || readRootPackageVersion()
+    const assetPrefix = isWebRelease ? `_releases/${releaseVersion}/assets` : ""
+    const prefixName = (pattern: string): string => assetPrefix ? `${assetPrefix}/${pattern}` : pattern
     const masteringWasmAvailable = isMasteringWasmAvailable()
 
     return {
-        base: command === "build" ? "./" : "/",
+        base: isWebRelease ? "/" : (command === "build" ? "./" : "/"),
         define: {
             "import.meta.env.BUILD_UUID": JSON.stringify(uuid),
             "import.meta.env.VITE_NIMI_MODE": JSON.stringify("1"),
@@ -95,9 +108,22 @@ export default defineConfig(({command, mode}) => {
                 "@opendaw/studio-scrollbars"
             ]
         },
+        worker: {
+            format: "es",
+            ...(isWebRelease ? {
+                rollupOptions: {
+                    output: {
+                        entryFileNames: prefixName(`[name].${uuid}.js`),
+                        chunkFileNames: prefixName(`[name].${uuid}.js`),
+                        assetFileNames: prefixName(`[name].${uuid}.[ext]`)
+                    }
+                }
+            } : {})
+        },
         build: {
             outDir,
             emptyOutDir: true,
+            ...(isWebRelease ? {assetsDir: assetPrefix} : {}),
             target: "esnext",
             minify: true,
             sourcemap: false,
@@ -108,9 +134,9 @@ export default defineConfig(({command, mode}) => {
                 },
                 output: {
                     format: "es",
-                    entryFileNames: `[name].${uuid}.js`,
-                    chunkFileNames: `[name].${uuid}.js`,
-                    assetFileNames: `[name].${uuid}.[ext]`
+                    entryFileNames: prefixName(`[name].${uuid}.js`),
+                    chunkFileNames: prefixName(`[name].${uuid}.js`),
+                    assetFileNames: prefixName(`[name].${uuid}.[ext]`)
                 }
             }
         },
@@ -146,6 +172,7 @@ export default defineConfig(({command, mode}) => {
         plugins: [
             nimiAppVitePlugin({
                 root: repoRoot,
+                ...(isWebRelease ? {release: true} : {}),
                 ...(isWebCarrier ? {env: {NIMI_APP_CARRIER: "web"}} : {})
             }),
             {

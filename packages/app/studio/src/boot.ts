@@ -84,7 +84,8 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
     const testFeaturesResult = await Promises.tryCatch(testFeatures())
     if (testFeaturesResult.status === "rejected") {
         document.querySelector("#preloader")?.remove()
-        replaceChildren(document.body, MissingFeature({error: testFeaturesResult.error}))
+        const shell = document.querySelector("nimi-shell")
+        replaceChildren(document.body, ...(shell !== null ? [shell] : []), MissingFeature({error: testFeaturesResult.error}))
         return
     }
     console.debug("isLocalHost", Browser.isLocalHost())

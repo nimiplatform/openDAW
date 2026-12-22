@@ -9,6 +9,7 @@ import {initializeColors} from "@opendaw/studio-enums"
 import {DisplayPaint} from "@/ui/devices/DisplayPaint"
 import {Browser, Html} from "@opendaw/lib-dom"
 import {mountMobileContestPage} from "@/ui/pages/contest/MobileContestPage"
+import {MissingFeature} from "@/ui/MissingFeature.tsx"
 
 initializeColors(document.documentElement)
 DisplayPaint.initialize(document.documentElement)
@@ -41,5 +42,8 @@ if (Browser.isMobile() && mobileContest !== null) {
         wasmOfflineWorkerUrl
     }).then(() => console.debug(`Booted in ${Math.ceil(Date.now() - now)}ms`))
 } else {
-    alert("crossOriginIsolated must be enabled")
+    document.querySelector("#preloader")?.remove()
+    document.body.appendChild(MissingFeature({
+        error: new Error("Cross-origin isolation (Cross-Origin-Opener-Policy: same-origin, Cross-Origin-Embedder-Policy: require-corp) and SharedArrayBuffer are required to run openDAW's AudioWorklet engine.")
+    }))
 }

@@ -2,6 +2,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from "vitest"
 import {
     NIMI_CONNECTION_REQUIRED_REASON_CODE,
     type NimiAppScope,
+    type NimiAppSessionSnapshot,
     type NimiShellElement,
     type NimiShellSlotState
 } from "@nimiplatform/app-shell"
@@ -14,10 +15,12 @@ import {
     getNimiSessionSnapshot,
     initNimiSessionController,
     isNimiAiSlotReady,
+    NIMI_REVOCATION_REASON_CODES,
     onNimiScopeCleared,
     registerActiveNimiTask,
     requestNimiRuntime,
     resetNimiSessionControllerForTests,
+    resolveStableViewKey,
     setNimiRuntimeHooksForTests
 } from "./session"
 import {buildProducerSystemPrompt, type ProjectMusicalContext} from "./project-context"
@@ -36,11 +39,35 @@ import {
 
 class FakeShellElement extends EventTarget {
     scope: NimiAppScope | null = null
+    snapshot: NimiAppSessionSnapshot | null = null
     slots = new Map<string, NimiShellSlotState>()
     getSlotState(slotId: string): NimiShellSlotState | null {
         return this.slots.get(slotId) ?? null
     }
 }
+
+const createSignedInIdentity = (viewKey: string, accountId = "acct-1") => ({
+    status: "signed-in" as const,
+    user: {displayName: "Producer", accountId},
+    viewKey,
+    signal: new AbortController().signal
+})
+
+const createSessionSnapshot = (overrides: {
+    readonly identity?: NimiAppSessionSnapshot["identity"]
+    readonly runtime?: NimiAppSessionSnapshot["runtime"]
+    readonly busy?: NimiAppSessionSnapshot["busy"]
+    readonly issue?: NimiAppSessionSnapshot["issue"]
+    readonly pendingRevocation?: boolean
+    readonly webView?: NimiAppSessionSnapshot["webView"]
+} = {}): NimiAppSessionSnapshot => ({
+    identity: overrides.identity ?? {status: "signed-out"},
+    runtime: overrides.runtime ?? {status: "disconnected"},
+    busy: overrides.busy ?? "none",
+    issue: overrides.issue ?? null,
+    pendingRevocation: overrides.pendingRevocation ?? false,
+    webView: overrides.webView ?? null
+})
 
 const createMockScope = (overrides: {
     readonly viewKey?: string
@@ -384,6 +411,65 @@ describe("openDAW Nimi integration", () => {
             expect(cleared).toHaveBeenCalledTimes(3)
             expect(getNimiSessionSnapshot().connected).toBe(false)
             expect(getNimiSessionSnapshot().lastEvent).toBe("revoked")
+
+            // Explicit signed-out after revocation clears revoked state cleanly.
+            fakeShell.dispatchEvent(new CustomEvent("nimi:scope-change", {
+                detail: {scope: null, viewKey: null, retained: false, reason: "signed-out"}
+            }))
+            expect(getNimiSessionSnapshot()).toEqual({
+                connected: false,
+                sessionId: null,
+                retained: false,
+                lastEvent: "disconnected"
+            })
+        })
+
+        it("clears cross-account caches when reconnecting to a different viewKey after transient disconnect or null session-changed", () => {
+            const fakeShell = new FakeShellElement()
+            const {scope: scopeA} = createMockScope({viewKey: "acct-A"})
+            const {scope: scopeB} = createMockScope({viewKey: "acct-B"})
+            fakeShell.scope = scopeA
+            const cleared = vi.fn()
+            onNimiScopeCleared(cleared)
+
+            setNimiRuntimeHooksForTests({
+                getShell: () => fakeShell as unknown as NimiShellElement
+            })
+            initNimiSessionController()
+
+            // Transient disconnect retains acct-A viewKey without clearing caches.
+            fakeShell.scope = null
+            fakeShell.dispatchEvent(new CustomEvent("nimi:scope-change", {
+                detail: {scope: null, viewKey: "acct-A", retained: true, reason: "transient-disconnect"}
+            }))
+            expect(cleared).not.toHaveBeenCalled()
+            expect(getNimiSessionSnapshot().sessionId).toBe("acct-A")
+
+            // Reconnecting under a different account viewKey (even with reason: "connected") clears caches.
+            fakeShell.scope = scopeB
+            fakeShell.dispatchEvent(new CustomEvent("nimi:scope-change", {
+                detail: {scope: scopeB, viewKey: "acct-B", retained: false, reason: "connected"}
+            }))
+            expect(cleared).toHaveBeenCalledTimes(1)
+            expect(getNimiSessionSnapshot()).toEqual({
+                connected: true,
+                sessionId: "acct-B",
+                retained: false,
+                lastEvent: "switched"
+            })
+
+            // Null scope with reason: "session-changed" clears caches even when retained is omitted.
+            fakeShell.scope = null
+            fakeShell.dispatchEvent(new CustomEvent("nimi:scope-change", {
+                detail: {scope: null, viewKey: null, reason: "session-changed"}
+            }))
+            expect(cleared).toHaveBeenCalledTimes(2)
+            expect(getNimiSessionSnapshot()).toEqual({
+                connected: false,
+                sessionId: null,
+                retained: false,
+                lastEvent: "disconnected"
+            })
         })
 
         it("evaluates AI slot readiness via official isNimiSlotReady helper", () => {
@@ -413,6 +499,345 @@ describe("openDAW Nimi integration", () => {
             expect(isNimiAiSlotReady("producer")).toBe(true)
             expect(isNimiAiSlotReady("compose")).toBe(false)
             expect(isNimiAiSlotReady("separate")).toBe(false)
+        })
+
+        it("resolves unified stable viewKey without conflating identity-*, web-*-*, and connection-* keys", async () => {
+            const {scope: scope1} = createMockScope({viewKey: "connection-1"})
+            const {scope: scope2} = createMockScope({viewKey: "connection-2"})
+            const hostedSnapshot1 = createSessionSnapshot({
+                identity: createSignedInIdentity("identity-1"),
+                runtime: {status: "connected", scope: scope1},
+                webView: {viewKey: "web-1-1", scope: scope1}
+            })
+            const desktopSnapshot1 = createSessionSnapshot({
+                identity: createSignedInIdentity("identity-1"),
+                runtime: {status: "connected", scope: scope1},
+                webView: null
+            })
+
+            expect(resolveStableViewKey({detailViewKey: "web-1-1", snapshot: hostedSnapshot1, scope: scope1})).toBe("web-1-1")
+            expect(resolveStableViewKey({snapshot: hostedSnapshot1, scope: scope1})).toBe("web-1-1")
+            expect(resolveStableViewKey({snapshot: desktopSnapshot1, scope: scope1})).toBe("connection-1")
+            expect(resolveStableViewKey({detailViewKey: "connection-1", snapshot: desktopSnapshot1, scope: scope1})).toBe("connection-1")
+
+            const fakeShell = new FakeShellElement()
+            fakeShell.scope = scope1
+            fakeShell.snapshot = hostedSnapshot1
+            const cleared = vi.fn()
+            const cancelInFlight = vi.fn()
+            onNimiScopeCleared(cleared)
+            registerActiveNimiTask(cancelInFlight)
+
+            const requireRuntime = vi.fn().mockResolvedValue({ok: true, scope: scope1})
+            setNimiRuntimeHooksForTests({
+                getShell: () => fakeShell as unknown as NimiShellElement,
+                requireRuntime
+            })
+            initNimiSessionController()
+            expect(getNimiSessionSnapshot()).toEqual({
+                connected: true,
+                sessionId: "web-1-1",
+                retained: false,
+                lastEvent: "connected"
+            })
+
+            // Same-tick nimi:state-change and requestNimiRuntime with scope.viewKey="connection-1" stay on "web-1-1".
+            fakeShell.dispatchEvent(new CustomEvent("nimi:state-change", {detail: {snapshot: hostedSnapshot1}}))
+            const guard = await requestNimiRuntime({feature: "AI Music Producer", action: "ai", slotId: "producer"})
+            expect(guard.ok).toBe(true)
+            expect(cleared).not.toHaveBeenCalled()
+            expect(getNimiSessionSnapshot().sessionId).toBe("web-1-1")
+
+            // Transient disconnect retains web-1-1, aborts active task ONLY, and preserves caches.
+            const recoveringSnapshot = createSessionSnapshot({
+                identity: createSignedInIdentity("identity-1"),
+                runtime: {status: "recovering"},
+                webView: {viewKey: "web-1-1", scope: null}
+            })
+            fakeShell.scope = null
+            fakeShell.snapshot = recoveringSnapshot
+            fakeShell.dispatchEvent(new CustomEvent("nimi:scope-change", {
+                detail: {scope: null, viewKey: "web-1-1", retained: true, reason: "transient-disconnect"}
+            }))
+            fakeShell.dispatchEvent(new CustomEvent("nimi:state-change", {detail: {snapshot: recoveringSnapshot}}))
+            expect(cancelInFlight).toHaveBeenCalledTimes(1)
+            expect(cleared).not.toHaveBeenCalled()
+            expect(getNimiSessionSnapshot()).toEqual({
+                connected: false,
+                sessionId: "web-1-1",
+                retained: true,
+                lastEvent: "transient-disconnect"
+            })
+
+            // Reconnect issues a NEW connection-2 scope under the SAME web-1-1 viewKey -> NO cache wipe!
+            const hostedSnapshot2 = createSessionSnapshot({
+                identity: createSignedInIdentity("identity-1"),
+                runtime: {status: "connected", scope: scope2},
+                webView: {viewKey: "web-1-1", scope: scope2}
+            })
+            fakeShell.scope = scope2
+            fakeShell.snapshot = hostedSnapshot2
+            fakeShell.dispatchEvent(new CustomEvent("nimi:scope-change", {
+                detail: {scope: scope2, viewKey: "web-1-1", retained: true, reason: "connected"}
+            }))
+            fakeShell.dispatchEvent(new CustomEvent("nimi:state-change", {detail: {snapshot: hostedSnapshot2}}))
+            expect(cleared).not.toHaveBeenCalled()
+            expect(getNimiSessionSnapshot()).toEqual({
+                connected: true,
+                sessionId: "web-1-1",
+                retained: false,
+                lastEvent: "connected"
+            })
+        })
+
+        it("keeps Desktop (webView: null) consistent across nimi:scope-change and same-tick nimi:state-change", () => {
+            const fakeShell = new FakeShellElement()
+            const {scope: scope1} = createMockScope({viewKey: "connection-1"})
+            const {scope: scope2} = createMockScope({viewKey: "connection-2"})
+            const cleared = vi.fn()
+            onNimiScopeCleared(cleared)
+
+            setNimiRuntimeHooksForTests({
+                getShell: () => fakeShell as unknown as NimiShellElement
+            })
+            initNimiSessionController()
+
+            const desktopSnapshot1 = createSessionSnapshot({
+                identity: createSignedInIdentity("identity-1"),
+                runtime: {status: "connected", scope: scope1},
+                webView: null
+            })
+            fakeShell.scope = scope1
+            fakeShell.snapshot = desktopSnapshot1
+            fakeShell.dispatchEvent(new CustomEvent("nimi:scope-change", {
+                detail: {scope: scope1, viewKey: "connection-1", retained: false, reason: "connected"}
+            }))
+            // Same-tick nimi:state-change carries identity-1 and webView: null — must keep connection-1 without switching.
+            fakeShell.dispatchEvent(new CustomEvent("nimi:state-change", {
+                detail: {snapshot: desktopSnapshot1}
+            }))
+            expect(cleared).not.toHaveBeenCalled()
+            expect(getNimiSessionSnapshot()).toEqual({
+                connected: true,
+                sessionId: "connection-1",
+                retained: false,
+                lastEvent: "connected"
+            })
+
+            // Distinct Desktop connection-2 switches once and stays consistent on same-tick nimi:state-change.
+            const desktopSnapshot2 = createSessionSnapshot({
+                identity: createSignedInIdentity("identity-1"),
+                runtime: {status: "connected", scope: scope2},
+                webView: null
+            })
+            fakeShell.scope = scope2
+            fakeShell.snapshot = desktopSnapshot2
+            fakeShell.dispatchEvent(new CustomEvent("nimi:scope-change", {
+                detail: {scope: scope2, viewKey: "connection-2", retained: false, reason: "connected"}
+            }))
+            fakeShell.dispatchEvent(new CustomEvent("nimi:state-change", {
+                detail: {snapshot: desktopSnapshot2}
+            }))
+            expect(cleared).toHaveBeenCalledTimes(1)
+            expect(getNimiSessionSnapshot()).toEqual({
+                connected: true,
+                sessionId: "connection-2",
+                retained: false,
+                lastEvent: "switched"
+            })
+        })
+
+        it("handles nimi:state-change-only explicit signed-out after manual-disconnect", () => {
+            const fakeShell = new FakeShellElement()
+            const {scope: scope1} = createMockScope({viewKey: "connection-1"})
+            const connectedSnapshot = createSessionSnapshot({
+                identity: createSignedInIdentity("identity-1"),
+                runtime: {status: "connected", scope: scope1},
+                webView: {viewKey: "web-1-1", scope: scope1}
+            })
+            fakeShell.scope = scope1
+            fakeShell.snapshot = connectedSnapshot
+            const cleared = vi.fn()
+            onNimiScopeCleared(cleared)
+
+            setNimiRuntimeHooksForTests({
+                getShell: () => fakeShell as unknown as NimiShellElement
+            })
+            initNimiSessionController()
+            expect(getNimiSessionSnapshot().sessionId).toBe("web-1-1")
+
+            // Step 1: manual-disconnect drops scope to null while identity remains signed-in.
+            const manualDisconnectSnapshot = createSessionSnapshot({
+                identity: createSignedInIdentity("identity-1"),
+                runtime: {status: "disconnected", reason: "manual-disconnect"},
+                webView: null
+            })
+            fakeShell.scope = null
+            fakeShell.snapshot = manualDisconnectSnapshot
+            fakeShell.dispatchEvent(new CustomEvent("nimi:scope-change", {
+                detail: {scope: null, viewKey: null, retained: false, reason: "manual-disconnect"}
+            }))
+            fakeShell.dispatchEvent(new CustomEvent("nimi:state-change", {
+                detail: {snapshot: manualDisconnectSnapshot}
+            }))
+            expect(cleared).toHaveBeenCalledTimes(1)
+            expect(getNimiSessionSnapshot()).toEqual({
+                connected: false,
+                sessionId: null,
+                retained: false,
+                lastEvent: "disconnected"
+            })
+
+            // Step 2: explicit sign-out after manual-disconnect emits ONLY nimi:state-change (scope/viewKey already null).
+            const explicitSignedOutSnapshot = createSessionSnapshot({
+                identity: {status: "signed-out"},
+                runtime: {status: "disconnected", reason: "signed-out"},
+                pendingRevocation: false,
+                issue: null,
+                webView: null
+            })
+            fakeShell.snapshot = explicitSignedOutSnapshot
+            fakeShell.dispatchEvent(new CustomEvent("nimi:state-change", {
+                detail: {snapshot: explicitSignedOutSnapshot}
+            }))
+            expect(cleared).toHaveBeenCalledTimes(2)
+            expect(getNimiSessionSnapshot()).toEqual({
+                connected: false,
+                sessionId: null,
+                retained: false,
+                lastEvent: "disconnected"
+            })
+        })
+
+        it("checks pendingRevocation and all 6 app-shell 0.27.0 revocation reason codes first, then clears latch on nimi:state-change-only explicit signed-out", () => {
+            expect([...NIMI_REVOCATION_REASON_CODES].sort()).toEqual([
+                "PRIMARY_RUNTIME_BINDING_CHANGED",
+                "RUNTIME_CLIENT_CONTEXT_INVALID",
+                "RUNTIME_CLIENT_NOT_ADMITTED",
+                "RUNTIME_CLIENT_SOURCE_CHANGED",
+                "RUNTIME_CLIENT_SOURCE_PAUSED",
+                "SOURCE_NOT_ALLOWED"
+            ])
+
+            for (const reasonCode of NIMI_REVOCATION_REASON_CODES) {
+                resetNimiSessionControllerForTests()
+                const fakeShell = new FakeShellElement()
+                const {scope} = createMockScope({viewKey: "connection-1"})
+                const connectedSnapshot = createSessionSnapshot({
+                    identity: createSignedInIdentity("identity-1"),
+                    runtime: {status: "connected", scope},
+                    webView: {viewKey: "web-1-1", scope}
+                })
+                fakeShell.scope = scope
+                fakeShell.snapshot = connectedSnapshot
+                const cleared = vi.fn()
+                onNimiScopeCleared(cleared)
+                setNimiRuntimeHooksForTests({getShell: () => fakeShell as unknown as NimiShellElement})
+                initNimiSessionController()
+
+                // Revocation arrives even on a snapshot that also claims signed-out -> revocation MUST win first.
+                const revokedSnapshot = createSessionSnapshot({
+                    identity: {status: "signed-out"},
+                    runtime: {status: "disconnected", reason: "signed-out"},
+                    pendingRevocation: false,
+                    issue: {area: "runtime", message: "Access revoked", reasonCode},
+                    webView: null
+                })
+                fakeShell.scope = null
+                fakeShell.snapshot = revokedSnapshot
+                fakeShell.dispatchEvent(new CustomEvent("nimi:state-change", {detail: {snapshot: revokedSnapshot}}))
+                expect(cleared).toHaveBeenCalledTimes(1)
+                expect(getNimiSessionSnapshot()).toEqual({
+                    connected: false,
+                    sessionId: null,
+                    retained: false,
+                    lastEvent: "revoked"
+                })
+
+                // Explicit signed-out with pendingRevocation: true MUST stay revoked.
+                const pendingSignOutSnapshot = createSessionSnapshot({
+                    identity: {status: "signed-out"},
+                    runtime: {status: "disconnected", reason: "signed-out"},
+                    pendingRevocation: true,
+                    issue: null,
+                    webView: null
+                })
+                fakeShell.snapshot = pendingSignOutSnapshot
+                fakeShell.dispatchEvent(new CustomEvent("nimi:state-change", {detail: {snapshot: pendingSignOutSnapshot}}))
+                expect(getNimiSessionSnapshot().lastEvent).toBe("revoked")
+
+                // Explicit signed-out via nimi:state-change ONLY (pendingRevocation: false, no revocation issue) clears latch & private state.
+                const cleanSignedOutSnapshot = createSessionSnapshot({
+                    identity: {status: "signed-out"},
+                    runtime: {status: "disconnected", reason: "signed-out"},
+                    pendingRevocation: false,
+                    issue: null,
+                    webView: null
+                })
+                fakeShell.snapshot = cleanSignedOutSnapshot
+                fakeShell.dispatchEvent(new CustomEvent("nimi:state-change", {detail: {snapshot: cleanSignedOutSnapshot}}))
+                expect(cleared).toHaveBeenCalledTimes(2)
+                expect(getNimiSessionSnapshot()).toEqual({
+                    connected: false,
+                    sessionId: null,
+                    retained: false,
+                    lastEvent: "disconnected"
+                })
+            }
+
+            // Unexpected sign-out keeps revocation latched across same-tick nimi:state-change until explicit signed-out.
+            resetNimiSessionControllerForTests()
+            const fakeShell = new FakeShellElement()
+            const {scope} = createMockScope({viewKey: "connection-1"})
+            fakeShell.scope = scope
+            fakeShell.snapshot = createSessionSnapshot({
+                identity: createSignedInIdentity("identity-1"),
+                runtime: {status: "connected", scope},
+                webView: {viewKey: "web-1-1", scope}
+            })
+            const cleared = vi.fn()
+            onNimiScopeCleared(cleared)
+            setNimiRuntimeHooksForTests({getShell: () => fakeShell as unknown as NimiShellElement})
+            initNimiSessionController()
+
+            const unexpectedSignOutSnapshot = createSessionSnapshot({
+                identity: {status: "signed-out"},
+                runtime: {status: "disconnected"},
+                pendingRevocation: false,
+                issue: null,
+                webView: null
+            })
+            fakeShell.scope = null
+            fakeShell.snapshot = unexpectedSignOutSnapshot
+            fakeShell.dispatchEvent(new CustomEvent("nimi:revoked"))
+            fakeShell.dispatchEvent(new CustomEvent("nimi:scope-change", {
+                detail: {scope: null, viewKey: null, retained: false, reason: "revoked"}
+            }))
+            fakeShell.dispatchEvent(new CustomEvent("nimi:state-change", {
+                detail: {snapshot: unexpectedSignOutSnapshot}
+            }))
+            expect(cleared).toHaveBeenCalledTimes(1)
+            expect(getNimiSessionSnapshot().lastEvent).toBe("revoked")
+
+            // Follow-up nimi:state-change-only explicit signed-out clears latch and private state cleanly.
+            const explicitSignOutSnapshot = createSessionSnapshot({
+                identity: {status: "signed-out"},
+                runtime: {status: "disconnected", reason: "signed-out"},
+                pendingRevocation: false,
+                issue: null,
+                webView: null
+            })
+            fakeShell.snapshot = explicitSignOutSnapshot
+            fakeShell.dispatchEvent(new CustomEvent("nimi:state-change", {
+                detail: {snapshot: explicitSignOutSnapshot}
+            }))
+            expect(cleared).toHaveBeenCalledTimes(2)
+            expect(getNimiSessionSnapshot()).toEqual({
+                connected: false,
+                sessionId: null,
+                retained: false,
+                lastEvent: "disconnected"
+            })
         })
     })
 

@@ -93,7 +93,7 @@ function ensureInside(string $root, string $folder): void
 {
     $real = realpath($folder);
     $base = realpath($root);
-    if ($real === false || $base === false || ($real !== $base && !startsWith($real, $base . '/'))) {
+    if ($real === false || $base === false || ($real !== $base && !startsWith($real, $base . DIRECTORY_SEPARATOR))) {
         fail(400, 'path');
     }
 }
