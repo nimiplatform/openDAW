@@ -170,6 +170,7 @@ if (bundleManifest.routing_mode !== "spa") {
 }
 
 const releaseAssetsPrefix = `_releases/${bundleVersion}/assets`
+const wasmPrefix = `${releaseAssetsPrefix}/wasm-engine/wasm`
 const requiredPaths = [
     releaseAssetsPrefix,
     `_releases/${bundleVersion}/app-icon.png`,
@@ -179,8 +180,9 @@ const requiredPaths = [
     "fonts/OpenSans-Regular.ttf",
     "tubular/index.json",
     "tubular/cartridges",
-    "wasm-engine/wasm/stretch_wasm.wasm",
-    "wasm-engine/wasm/opendrum_wasm.wasm"
+    `${wasmPrefix}/engine.wasm`,
+    `${wasmPrefix}/stretch_wasm.wasm`,
+    `${wasmPrefix}/opendrum_wasm.wasm`
 ]
 for (const rel of requiredPaths) {
     if (!existsSync(path.join(outDir, rel))) {
@@ -206,9 +208,10 @@ for (const [label, pattern] of requiredAssetPatterns) {
     }
 }
 
-const wasmFiles = builtFiles.filter((rel) => rel.startsWith("wasm-engine/wasm/") && rel.endsWith(".wasm"))
-if (wasmFiles.length === 0) {
-    throw new Error(`Hosted Web release build missing WASM engine artifacts under wasm-engine/wasm/ in ${outDir}`)
+for (const file of builtFiles) {
+    if (file.endsWith(".wasm") && !file.startsWith(`_releases/${bundleVersion}/`)) {
+        throw new Error(`Hosted Web release contains an unversioned WASM asset: ${file}`)
+    }
 }
 
 if (archivePath) {

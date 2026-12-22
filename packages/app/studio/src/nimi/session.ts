@@ -15,20 +15,8 @@ import {
     type NimiShellElement
 } from "@nimiplatform/app-shell"
 
-export const NIMI_REVOCATION_REASON_CODES: ReadonlySet<string> = new Set([
-    "RUNTIME_CLIENT_SOURCE_PAUSED",
-    "RUNTIME_CLIENT_NOT_ADMITTED",
-    "SOURCE_NOT_ALLOWED",
-    "RUNTIME_CLIENT_CONTEXT_INVALID",
-    "PRIMARY_RUNTIME_BINDING_CHANGED",
-    "RUNTIME_CLIENT_SOURCE_CHANGED"
-])
-
-export const isNimiRevocationReasonCode = (reasonCode: string | null | undefined): boolean =>
-    typeof reasonCode === "string" && NIMI_REVOCATION_REASON_CODES.has(reasonCode)
-
 export const isRevocationSnapshot = (snapshot: NimiAppSessionSnapshot | null | undefined): boolean =>
-    Boolean(snapshot && (snapshot.pendingRevocation === true || isNimiRevocationReasonCode(snapshot.issue?.reasonCode)))
+    snapshot?.revoked === true
 
 export const isExplicitSignedOutSnapshot = (snapshot: NimiAppSessionSnapshot | null | undefined): boolean =>
     Boolean(
@@ -43,7 +31,7 @@ export const resolveStableViewKey = (input: {
     readonly snapshot?: NimiAppSessionSnapshot | null
     readonly scope?: NimiAppScope | null
 }): string | null =>
-    input.detailViewKey ?? input.snapshot?.webView?.viewKey ?? input.scope?.viewKey ?? null
+    input.detailViewKey ?? input.snapshot?.view?.viewKey ?? input.scope?.viewKey ?? null
 
 export type NimiSessionSnapshot = {
     readonly connected: boolean
@@ -313,7 +301,7 @@ const handleScopeTransition = (
 }
 
 const handleStateSnapshot = (snapshot: NimiAppSessionSnapshot, initialSync = false): void => {
-    // Check pendingRevocation and all 6 @nimiplatform/app-shell@0.27.0 revocation reason codes FIRST.
+    // A revoked session takes precedence over connection and sign-out events.
     if (isRevocationSnapshot(snapshot)) {
         if (snapshot.identity.status === "signed-in") {
             observedSignedIn = true
@@ -332,7 +320,7 @@ const handleStateSnapshot = (snapshot: NimiAppSessionSnapshot, initialSync = fal
 
     const candidateScope = snapshot.runtime.status === "connected"
         ? snapshot.runtime.scope
-        : snapshot.webView?.scope ?? null
+        : snapshot.view?.scope ?? null
     const liveScope = candidateScope && !candidateScope.signal?.aborted ? candidateScope : null
 
     if (revocationLatched) {
@@ -414,7 +402,7 @@ const handleStateSnapshot = (snapshot: NimiAppSessionSnapshot, initialSync = fal
         return
     }
 
-    if (snapshot.webView !== null) {
+    if (snapshot.view !== null) {
         handleScopeTransition(null, {
             viewKey: resolveStableViewKey({snapshot, scope: null}),
             retained: true,

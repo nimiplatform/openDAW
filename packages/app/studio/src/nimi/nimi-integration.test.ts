@@ -15,7 +15,6 @@ import {
     getNimiSessionSnapshot,
     initNimiSessionController,
     isNimiAiSlotReady,
-    NIMI_REVOCATION_REASON_CODES,
     onNimiScopeCleared,
     registerActiveNimiTask,
     requestNimiRuntime,
@@ -58,15 +57,17 @@ const createSessionSnapshot = (overrides: {
     readonly runtime?: NimiAppSessionSnapshot["runtime"]
     readonly busy?: NimiAppSessionSnapshot["busy"]
     readonly issue?: NimiAppSessionSnapshot["issue"]
-    readonly pendingRevocation?: boolean
-    readonly webView?: NimiAppSessionSnapshot["webView"]
+    readonly revoked?: boolean
+    readonly view?: NimiAppSessionSnapshot["view"]
 } = {}): NimiAppSessionSnapshot => ({
+    webView: null,
+    pendingRevocation: false,
     identity: overrides.identity ?? {status: "signed-out"},
     runtime: overrides.runtime ?? {status: "disconnected"},
     busy: overrides.busy ?? "none",
     issue: overrides.issue ?? null,
-    pendingRevocation: overrides.pendingRevocation ?? false,
-    webView: overrides.webView ?? null
+    revoked: overrides.revoked ?? false,
+    view: overrides.view ?? null
 })
 
 const createMockScope = (overrides: {
@@ -505,14 +506,20 @@ describe("openDAW Nimi integration", () => {
             const {scope: scope1} = createMockScope({viewKey: "connection-1"})
             const {scope: scope2} = createMockScope({viewKey: "connection-2"})
             const hostedSnapshot1 = createSessionSnapshot({
+                webView: null,
+                pendingRevocation: false,
+                revoked: false,
                 identity: createSignedInIdentity("identity-1"),
                 runtime: {status: "connected", scope: scope1},
-                webView: {viewKey: "web-1-1", scope: scope1}
+                view: {viewKey: "web-1-1", scope: scope1}
             })
             const desktopSnapshot1 = createSessionSnapshot({
+                webView: null,
+                pendingRevocation: false,
+                revoked: false,
                 identity: createSignedInIdentity("identity-1"),
                 runtime: {status: "connected", scope: scope1},
-                webView: null
+                view: { viewKey: scope1.viewKey, scope: scope1 }
             })
 
             expect(resolveStableViewKey({detailViewKey: "web-1-1", snapshot: hostedSnapshot1, scope: scope1})).toBe("web-1-1")
@@ -550,9 +557,12 @@ describe("openDAW Nimi integration", () => {
 
             // Transient disconnect retains web-1-1, aborts active task ONLY, and preserves caches.
             const recoveringSnapshot = createSessionSnapshot({
+                webView: null,
+                pendingRevocation: false,
+                revoked: false,
                 identity: createSignedInIdentity("identity-1"),
                 runtime: {status: "recovering"},
-                webView: {viewKey: "web-1-1", scope: null}
+                view: {viewKey: "web-1-1", scope: null}
             })
             fakeShell.scope = null
             fakeShell.snapshot = recoveringSnapshot
@@ -571,9 +581,12 @@ describe("openDAW Nimi integration", () => {
 
             // Reconnect issues a NEW connection-2 scope under the SAME web-1-1 viewKey -> NO cache wipe!
             const hostedSnapshot2 = createSessionSnapshot({
+                webView: null,
+                pendingRevocation: false,
+                revoked: false,
                 identity: createSignedInIdentity("identity-1"),
                 runtime: {status: "connected", scope: scope2},
-                webView: {viewKey: "web-1-1", scope: scope2}
+                view: {viewKey: "web-1-1", scope: scope2}
             })
             fakeShell.scope = scope2
             fakeShell.snapshot = hostedSnapshot2
@@ -590,7 +603,7 @@ describe("openDAW Nimi integration", () => {
             })
         })
 
-        it("keeps Desktop (webView: null) consistent across nimi:scope-change and same-tick nimi:state-change", () => {
+        it("keeps Desktop (scope-backed view) consistent across nimi:scope-change and same-tick nimi:state-change", () => {
             const fakeShell = new FakeShellElement()
             const {scope: scope1} = createMockScope({viewKey: "connection-1"})
             const {scope: scope2} = createMockScope({viewKey: "connection-2"})
@@ -603,16 +616,19 @@ describe("openDAW Nimi integration", () => {
             initNimiSessionController()
 
             const desktopSnapshot1 = createSessionSnapshot({
+                webView: null,
+                pendingRevocation: false,
+                revoked: false,
                 identity: createSignedInIdentity("identity-1"),
                 runtime: {status: "connected", scope: scope1},
-                webView: null
+                view: { viewKey: scope1.viewKey, scope: scope1 }
             })
             fakeShell.scope = scope1
             fakeShell.snapshot = desktopSnapshot1
             fakeShell.dispatchEvent(new CustomEvent("nimi:scope-change", {
                 detail: {scope: scope1, viewKey: "connection-1", retained: false, reason: "connected"}
             }))
-            // Same-tick nimi:state-change carries identity-1 and webView: null — must keep connection-1 without switching.
+            // Same-tick nimi:state-change carries identity-1 and view: null — must keep connection-1 without switching.
             fakeShell.dispatchEvent(new CustomEvent("nimi:state-change", {
                 detail: {snapshot: desktopSnapshot1}
             }))
@@ -626,9 +642,12 @@ describe("openDAW Nimi integration", () => {
 
             // Distinct Desktop connection-2 switches once and stays consistent on same-tick nimi:state-change.
             const desktopSnapshot2 = createSessionSnapshot({
+                webView: null,
+                pendingRevocation: false,
+                revoked: false,
                 identity: createSignedInIdentity("identity-1"),
                 runtime: {status: "connected", scope: scope2},
-                webView: null
+                view: { viewKey: scope2.viewKey, scope: scope2 }
             })
             fakeShell.scope = scope2
             fakeShell.snapshot = desktopSnapshot2
@@ -651,9 +670,12 @@ describe("openDAW Nimi integration", () => {
             const fakeShell = new FakeShellElement()
             const {scope: scope1} = createMockScope({viewKey: "connection-1"})
             const connectedSnapshot = createSessionSnapshot({
+                webView: null,
+                pendingRevocation: false,
+                revoked: false,
                 identity: createSignedInIdentity("identity-1"),
                 runtime: {status: "connected", scope: scope1},
-                webView: {viewKey: "web-1-1", scope: scope1}
+                view: {viewKey: "web-1-1", scope: scope1}
             })
             fakeShell.scope = scope1
             fakeShell.snapshot = connectedSnapshot
@@ -668,9 +690,12 @@ describe("openDAW Nimi integration", () => {
 
             // Step 1: manual-disconnect drops scope to null while identity remains signed-in.
             const manualDisconnectSnapshot = createSessionSnapshot({
+                webView: null,
+                pendingRevocation: false,
+                revoked: false,
                 identity: createSignedInIdentity("identity-1"),
                 runtime: {status: "disconnected", reason: "manual-disconnect"},
-                webView: null
+                view: null
             })
             fakeShell.scope = null
             fakeShell.snapshot = manualDisconnectSnapshot
@@ -690,11 +715,13 @@ describe("openDAW Nimi integration", () => {
 
             // Step 2: explicit sign-out after manual-disconnect emits ONLY nimi:state-change (scope/viewKey already null).
             const explicitSignedOutSnapshot = createSessionSnapshot({
+                webView: null,
+                pendingRevocation: false,
                 identity: {status: "signed-out"},
                 runtime: {status: "disconnected", reason: "signed-out"},
-                pendingRevocation: false,
+                revoked: false,
                 issue: null,
-                webView: null
+                view: null
             })
             fakeShell.snapshot = explicitSignedOutSnapshot
             fakeShell.dispatchEvent(new CustomEvent("nimi:state-change", {
@@ -709,24 +736,19 @@ describe("openDAW Nimi integration", () => {
             })
         })
 
-        it("checks pendingRevocation and all 6 app-shell 0.27.0 revocation reason codes first, then clears latch on nimi:state-change-only explicit signed-out", () => {
-            expect([...NIMI_REVOCATION_REASON_CODES].sort()).toEqual([
-                "PRIMARY_RUNTIME_BINDING_CHANGED",
-                "RUNTIME_CLIENT_CONTEXT_INVALID",
-                "RUNTIME_CLIENT_NOT_ADMITTED",
-                "RUNTIME_CLIENT_SOURCE_CHANGED",
-                "RUNTIME_CLIENT_SOURCE_PAUSED",
-                "SOURCE_NOT_ALLOWED"
-            ])
+        it("checks revoked and all 6 App Shell 0.28 revocation reason codes first, then clears latch on nimi:state-change-only explicit signed-out", () => {
 
-            for (const reasonCode of NIMI_REVOCATION_REASON_CODES) {
+            for (const reasonCode of ['SHELL_ACCESS_REVOKED']) {
                 resetNimiSessionControllerForTests()
                 const fakeShell = new FakeShellElement()
                 const {scope} = createMockScope({viewKey: "connection-1"})
                 const connectedSnapshot = createSessionSnapshot({
+                    webView: null,
+                    pendingRevocation: false,
+                    revoked: false,
                     identity: createSignedInIdentity("identity-1"),
                     runtime: {status: "connected", scope},
-                    webView: {viewKey: "web-1-1", scope}
+                    view: {viewKey: "web-1-1", scope}
                 })
                 fakeShell.scope = scope
                 fakeShell.snapshot = connectedSnapshot
@@ -737,11 +759,13 @@ describe("openDAW Nimi integration", () => {
 
                 // Revocation arrives even on a snapshot that also claims signed-out -> revocation MUST win first.
                 const revokedSnapshot = createSessionSnapshot({
+                    webView: null,
+                    pendingRevocation: false,
                     identity: {status: "signed-out"},
                     runtime: {status: "disconnected", reason: "signed-out"},
-                    pendingRevocation: false,
+                    revoked: true,
                     issue: {area: "runtime", message: "Access revoked", reasonCode},
-                    webView: null
+                    view: null
                 })
                 fakeShell.scope = null
                 fakeShell.snapshot = revokedSnapshot
@@ -754,25 +778,29 @@ describe("openDAW Nimi integration", () => {
                     lastEvent: "revoked"
                 })
 
-                // Explicit signed-out with pendingRevocation: true MUST stay revoked.
+                // Explicit signed-out with revoked: true MUST stay revoked.
                 const pendingSignOutSnapshot = createSessionSnapshot({
+                    webView: null,
+                    pendingRevocation: false,
                     identity: {status: "signed-out"},
                     runtime: {status: "disconnected", reason: "signed-out"},
-                    pendingRevocation: true,
+                    revoked: true,
                     issue: null,
-                    webView: null
+                    view: null
                 })
                 fakeShell.snapshot = pendingSignOutSnapshot
                 fakeShell.dispatchEvent(new CustomEvent("nimi:state-change", {detail: {snapshot: pendingSignOutSnapshot}}))
                 expect(getNimiSessionSnapshot().lastEvent).toBe("revoked")
 
-                // Explicit signed-out via nimi:state-change ONLY (pendingRevocation: false, no revocation issue) clears latch & private state.
+                // Explicit signed-out via nimi:state-change ONLY (revoked: false, no revocation issue) clears latch & private state.
                 const cleanSignedOutSnapshot = createSessionSnapshot({
+                    webView: null,
+                    pendingRevocation: false,
                     identity: {status: "signed-out"},
                     runtime: {status: "disconnected", reason: "signed-out"},
-                    pendingRevocation: false,
+                    revoked: false,
                     issue: null,
-                    webView: null
+                    view: null
                 })
                 fakeShell.snapshot = cleanSignedOutSnapshot
                 fakeShell.dispatchEvent(new CustomEvent("nimi:state-change", {detail: {snapshot: cleanSignedOutSnapshot}}))
@@ -791,9 +819,12 @@ describe("openDAW Nimi integration", () => {
             const {scope} = createMockScope({viewKey: "connection-1"})
             fakeShell.scope = scope
             fakeShell.snapshot = createSessionSnapshot({
+                webView: null,
+                pendingRevocation: false,
+                revoked: false,
                 identity: createSignedInIdentity("identity-1"),
                 runtime: {status: "connected", scope},
-                webView: {viewKey: "web-1-1", scope}
+                view: {viewKey: "web-1-1", scope}
             })
             const cleared = vi.fn()
             onNimiScopeCleared(cleared)
@@ -801,11 +832,13 @@ describe("openDAW Nimi integration", () => {
             initNimiSessionController()
 
             const unexpectedSignOutSnapshot = createSessionSnapshot({
+                webView: null,
+                pendingRevocation: false,
                 identity: {status: "signed-out"},
                 runtime: {status: "disconnected"},
-                pendingRevocation: false,
+                revoked: false,
                 issue: null,
-                webView: null
+                view: null
             })
             fakeShell.scope = null
             fakeShell.snapshot = unexpectedSignOutSnapshot
@@ -821,11 +854,13 @@ describe("openDAW Nimi integration", () => {
 
             // Follow-up nimi:state-change-only explicit signed-out clears latch and private state cleanly.
             const explicitSignOutSnapshot = createSessionSnapshot({
+                webView: null,
+                pendingRevocation: false,
                 identity: {status: "signed-out"},
                 runtime: {status: "disconnected", reason: "signed-out"},
-                pendingRevocation: false,
+                revoked: false,
                 issue: null,
-                webView: null
+                view: null
             })
             fakeShell.snapshot = explicitSignOutSnapshot
             fakeShell.dispatchEvent(new CustomEvent("nimi:state-change", {

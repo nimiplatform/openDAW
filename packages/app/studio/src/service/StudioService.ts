@@ -101,6 +101,7 @@ import {CallService} from "@/call/CallService"
 import {FollowService} from "@/follow/FollowService"
 import {AgentConnection} from "@/script/AgentConnection"
 import {StudioAssetCache} from "@/storage/StudioAssetCache"
+import {WasmAssets} from "@/audio/WasmAssets"
 
 /**
  * I am just piling stuff after stuff in here to boot the environment.
@@ -113,11 +114,6 @@ range.maxUnits = PPQN.fromSignature(128, 1)
 range.showUnitInterval(0, PPQN.fromSignature(9, 1))
 
 const snapping = new Snapping(range)
-
-// The offline analyzer (transient descriptors, tempo, material features) the core worker instantiates once.
-const STRETCH_WASM_URL = typeof window !== "undefined"
-    ? new URL("wasm-engine/wasm/stretch_wasm.wasm", new URL(import.meta.env.BASE_URL || "./", window.location.href)).href
-    : `${import.meta.env.BASE_URL}wasm-engine/wasm/stretch_wasm.wasm`
 
 export class StudioService implements ProjectEnv {
     readonly storeArmed = true
@@ -157,7 +153,7 @@ export class StudioService implements ProjectEnv {
     readonly engineErrors = new Notifier<Event>()
     readonly presets = new PresetService(this)
     readonly agentConnection = new AgentConnection(this)
-    readonly materialAnalyzer = new AudioMaterialAnalyzer(STRETCH_WASM_URL)
+    readonly materialAnalyzer = new AudioMaterialAnalyzer(WasmAssets.urls.stretch)
     readonly screenRecorder: ScreenRecorder
 
     readonly #softwareKeyboardLifeCycle = new Terminator()
@@ -188,7 +184,7 @@ export class StudioService implements ProjectEnv {
                 readonly chainedWclapProvider: ChainedWclapProvider,
                 readonly cloudAuthManager: CloudAuthManager,
                 readonly buildInfo: BuildInfo) {
-        this.#sampleService = new SampleService(audioContext, new WasmBpmDetector(STRETCH_WASM_URL))
+        this.#sampleService = new SampleService(audioContext, new WasmBpmDetector(WasmAssets.urls.stretch))
         this.screenRecorder = new ScreenRecorder(audioContext, this.engine)
         this.#sampleService.subscribe(([sample, _]) => this.#signals.notify({
             type: "import-sample",

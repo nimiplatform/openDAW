@@ -34,6 +34,7 @@ import {showStoragePersistDialog} from "@/AppDialogs"
 import {Promises} from "@opendaw/lib-runtime"
 import {AnimationFrame, Browser, Html, ShortcutManager} from "@opendaw/lib-dom"
 import {AudioOutputDevice} from "@/audio/AudioOutputDevice"
+import {WasmAssets} from "@/audio/WasmAssets"
 import {reportVisitor} from "@/VisitorReporter"
 import {FontLoader} from "@/ui/FontLoader"
 import {ErrorHandler} from "@/errors/ErrorHandler.ts"
@@ -117,7 +118,7 @@ export const boot = async ({workersUrl, workletsUrl, wasmProcessorUrl, wasmOffli
     WasmEngine.install({
         processorUrl: wasmProcessorUrl,
         offlineWorkerUrl: wasmOfflineWorkerUrl,
-        wasmUrl: resolveBaseAssetUrl("wasm-engine").replace(/\/$/u, ""),
+        wasmUrl: WasmAssets.urls.engine,
         extraDevices: __OPENDAW_MASTERING_WASM_AVAILABLE__
             ? [{url: MasteringDeviceUrl, boxType: MasteringDeviceBoxType}]
             : []

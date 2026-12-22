@@ -209,7 +209,7 @@ export default defineConfig(({command, mode}) => {
                             entry.isDirectory() ? walk(`${relative}/${entry.name}`) : [`${relative}/${entry.name}`])
                     walk("wasm").filter(isWasmEngineAsset).forEach(name => this.emitFile({
                         type: "asset",
-                        fileName: `wasm-engine/${name}`,
+                        fileName: prefixName(`wasm-engine/${name}`),
                         source: readFileSync(resolve(sourceDir, name))
                     }))
                 }

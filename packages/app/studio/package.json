@@ -12,8 +12,8 @@
     "test": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
-    "@nimiplatform/app-shell": "^0.27.0",
-    "@nimiplatform/sdk": "^0.27.0",
+    "@nimiplatform/app-shell": "^0.28.0",
+    "@nimiplatform/sdk": "^0.27.1",
     "@opendaw/lib-box": "^0.0.107",
     "@opendaw/lib-dom": "^0.0.97",
     "@opendaw/lib-dsp": "^0.0.103",

@@ -1,10 +1,7 @@
 import {Nullable, RuntimeNotifier} from "@opendaw/lib-std"
 import {AudioData} from "@opendaw/lib-dsp"
 import {WasmBpmDetector} from "@opendaw/studio-core"
-
-const resolveStretchWasmUrl = (): string => typeof window !== "undefined"
-    ? new URL("wasm-engine/wasm/stretch_wasm.wasm", new URL(import.meta.env.BASE_URL || "./", window.location.href)).href
-    : `${import.meta.env.BASE_URL}wasm-engine/wasm/stretch_wasm.wasm`
+import {WasmAssets} from "@/audio/WasmAssets"
 
 export namespace TempoDetection {
     /**
@@ -21,7 +18,7 @@ export namespace TempoDetection {
         try {
             const audioData = AudioData.create(sampleRate, audio.length, 1)
             audioData.frames[0].set(audio)
-            const detector = new WasmBpmDetector(resolveStretchWasmUrl())
+            const detector = new WasmBpmDetector(WasmAssets.urls.stretch)
             const detected = await detector.detect(audioData, () => undefined)
             if (detected.isEmpty()) {
                 RuntimeNotifier.notify({
