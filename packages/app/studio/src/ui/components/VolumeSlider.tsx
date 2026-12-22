@@ -14,7 +14,7 @@ import {
 } from "@opendaw/lib-std"
 import {ValueDragging} from "@/ui/hooks/dragging.ts"
 import {ValueTooltip} from "@/ui/surface/ValueTooltip.tsx"
-import {CssUtils, Events, Html} from "@opendaw/lib-dom"
+import {Events, Html} from "@opendaw/lib-dom"
 import {Colors} from "@opendaw/studio-enums"
 import {Surface} from "@/ui/surface/Surface"
 import {FloatingTextInput} from "@/ui/components/FloatingTextInput"
@@ -150,19 +150,19 @@ export const VolumeSlider = ({lifecycle, editing, parameter, markers = DefaultVo
             rect.width = clientWidth
             rect.height = clientHeight
             const em = parseFloat(getComputedStyle(wrapper).fontSize)
-            guide.x.baseVal.value = CssUtils.calc("50% - 0.0625em", clientWidth, em)
-            guide.y.baseVal.value = CssUtils.calc("1em - 1px", clientHeight, em)
-            guide.height.baseVal.value = CssUtils.calc("100% - 2em + 1.5px", clientHeight, em)
-            const leftX2 = CssUtils.calc("50% - 0.0625em - 1px", clientWidth, em)
-            const rightX1 = CssUtils.calc("50% + 0.0625em + 1px", clientWidth, em)
+            const center = clientWidth * 0.5
+            const halfGuideWidth = em * 0.0625
+            const lineHeight = clientHeight - 2 * em
+            guide.x.baseVal.value = center - halfGuideWidth
+            guide.y.baseVal.value = em - 1
+            guide.height.baseVal.value = lineHeight + 1.5
+            const leftX2 = center - halfGuideWidth - 1
+            const rightX1 = center + halfGuideWidth + 1
             linesLeft.forEach(line => {line.x2.baseVal.value = leftX2})
             linesRight.forEach((line, index) => {
                 line.x1.baseVal.value = rightX1
-                line.x2.baseVal.value = markers[index].length === MarkerLength.Long
-                    ? clientWidth
-                    : CssUtils.calc("75%", clientWidth, em)
+                line.x2.baseVal.value = markers[index].length === MarkerLength.Long ? clientWidth : clientWidth * 0.75
             })
-            const lineHeight = CssUtils.calc("100% - 2em", clientHeight, em)
             lineContainer.height.baseVal.value = lineHeight
             const positions: Array<number> = []
             const priority = (marker: VolumeMarker): int =>
