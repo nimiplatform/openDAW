@@ -1,4 +1,4 @@
-import {Arrays, Class, Errors, Option, panic, RuntimeNotifier, UUID} from "@opendaw/lib-std"
+import {Arrays, Class, Errors, isAbsent, Option, panic, Predicate, RuntimeNotifier, UUID} from "@opendaw/lib-std"
 import {Box} from "@opendaw/lib-box"
 import {Wait} from "@opendaw/lib-runtime"
 import {SoundfontFileBox} from "@opendaw/studio-boxes"
@@ -82,12 +82,17 @@ export class SoundfontService extends AssetService<Soundfont, void> {
         }
     }
 
-    protected async collectAllFiles(): Promise<ReadonlyArray<Soundfont>> {
-        console.debug("[ProjectLoad] soundfont catalogue requested")
-        const stock = await FactoryCatalog.get().soundfonts()
-        console.debug(`[ProjectLoad] soundfont catalogue received (${stock.length})`)
+    protected async collectAllFiles(coversProject?: Predicate<ReadonlyArray<Soundfont>>): Promise<ReadonlyArray<Soundfont>> {
+        const catalog = async () => {
+            console.debug("[ProjectLoad] soundfont catalogue requested")
+            const stock = await FactoryCatalog.get().soundfonts()
+            console.debug(`[ProjectLoad] soundfont catalogue received (${stock.length})`)
+            return stock
+        }
+        const stock = isAbsent(coversProject) ? await catalog() : undefined
         const local = await SoundfontStorage.get().list()
         console.debug(`[ProjectLoad] local soundfonts listed (${local.length})`)
-        return Arrays.merge(stock, local, (a, b) => a.uuid === b.uuid)
+        if (coversProject?.(local)) {return local}
+        return Arrays.merge(stock ?? await catalog(), local, (font, {uuid}) => font.uuid === uuid)
     }
 }

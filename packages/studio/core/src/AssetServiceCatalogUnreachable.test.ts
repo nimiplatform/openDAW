@@ -1,10 +1,16 @@
-import {describe, expect, it} from "vitest"
+import {afterEach, beforeEach, describe, expect, it, vi} from "vitest"
+import {BoxGraph} from "@opendaw/lib-box"
 import {isDefined, RuntimeNotification, RuntimeNotifier, UUID} from "@opendaw/lib-std"
 import {PPQN, TimeBase} from "@opendaw/lib-dsp"
-import {AudioFileBox, AudioRegionBox, TrackBox, ValueEventCollectionBox} from "@opendaw/studio-boxes"
-import {ProjectSkeleton, Sample, TrackType} from "@opendaw/studio-adapters"
+import {AudioFileBox, AudioRegionBox, SoundfontFileBox, TrackBox, ValueEventCollectionBox} from "@opendaw/studio-boxes"
+import {BpmDetector, ProjectSkeleton, Sample, Soundfont, TrackType} from "@opendaw/studio-adapters"
 import {AssetService} from "./AssetService"
+import {FactoryCatalog} from "./FactoryCatalog"
 import {FilePickerAcceptTypes} from "./FilePickerAcceptTypes"
+import {SampleService} from "./samples/SampleService"
+import {SampleStorage} from "./samples/SampleStorage"
+import {SoundfontService} from "./soundfont/SoundfontService"
+import {SoundfontStorage} from "./soundfont/SoundfontStorage"
 
 // Reproduces live error 1096 (TypeError: Failed to fetch). Opening a project runs replaceMissingFiles, which
 // awaits the stock catalog over the network. A rejected fetch escaped all the way out of
@@ -102,5 +108,79 @@ describe("replaceMissingFiles with an unreachable catalog (live error 1096)", ()
         const {boxGraph} = ProjectSkeleton.empty({createDefaultUser: true, createOutputMaximizer: false})
         await expect(service.replaceMissingFiles(boxGraph, manager)).resolves.toBeUndefined()
         expect(asked).toBe(false)
+    })
+})
+
+describe("project assets already in local storage", () => {
+    const sample: Sample = {
+        uuid: UUID.toString(UUID.generate()), name: "Take.wav", duration: 2, sample_rate: 48000, bpm: 0, origin: "import"
+    }
+    const soundfont: Soundfont = {
+        uuid: UUID.toString(UUID.generate()), name: "Piano.sf2", size: 128, url: "", license: "", origin: "import"
+    }
+    const project = (samples: ReadonlyArray<Sample>, fonts: ReadonlyArray<Soundfont>) => {
+        const graph = new BoxGraph()
+        graph.beginTransaction()
+        for (const file of samples) {
+            AudioFileBox.create(graph, UUID.parse(file.uuid), box => box.fileName.setValue(file.name))
+        }
+        for (const file of fonts) {
+            SoundfontFileBox.create(graph, UUID.parse(file.uuid), box => box.fileName.setValue(file.name))
+        }
+        graph.endTransaction()
+        return graph
+    }
+    beforeEach(() => {
+        approvals.length = 0
+        vi.stubGlobal("AudioContext", class {})
+    })
+    afterEach(() => {
+        vi.restoreAllMocks()
+        vi.unstubAllGlobals()
+    })
+
+    it("opens a local recording and soundfont while both factory indexes remain pending", async () => {
+        const samples = vi.spyOn(FactoryCatalog.get(), "samples").mockReturnValue(new Promise(() => {}))
+        const fonts = vi.spyOn(FactoryCatalog.get(), "soundfonts").mockReturnValue(new Promise(() => {}))
+        vi.spyOn(SampleStorage.get(), "list").mockResolvedValue([sample])
+        vi.spyOn(SoundfontStorage.get(), "list").mockResolvedValue([soundfont])
+        const graph = project([sample], [soundfont])
+        const soundfonts = new SoundfontService()
+        await new SampleService(new AudioContext(), BpmDetector.Unknown).replaceMissingFiles(graph, manager)
+        await soundfonts.replaceMissingFiles(graph, manager)
+        expect(samples).not.toHaveBeenCalled()
+        expect(fonts).toHaveBeenCalledTimes(1) // Background prefetch only.
+        expect(approvals).toEqual([])
+    }, 1000)
+
+    it("checks unresolved UUIDs against the factory and only prompts for genuinely missing samples", async () => {
+        const stock: Sample = {...sample, uuid: UUID.toString(UUID.generate()), origin: "openDAW"}
+        const invalid: Sample = {...sample, uuid: UUID.toString(UUID.generate()), name: "Broken.wav", duration: 0}
+        vi.spyOn(SampleStorage.get(), "list").mockResolvedValue([sample, invalid])
+        const remove = vi.spyOn(SampleStorage.get(), "deleteItem").mockResolvedValue()
+        const samples = vi.spyOn(FactoryCatalog.get(), "samples").mockResolvedValue([stock])
+        const service = new SampleService(new AudioContext(), BpmDetector.Unknown)
+        await service.replaceMissingFiles(project([sample, stock, invalid], []), manager)
+        expect(samples).toHaveBeenCalledOnce()
+        expect(approvals).toEqual([expect.stringContaining(invalid.name)])
+        expect(remove).not.toHaveBeenCalled()
+    })
+
+    it("preserves factory soundfonts and prompts for a missing soundfont with a different UUID", async () => {
+        const stock: Soundfont = {...soundfont, uuid: UUID.toString(UUID.generate()), origin: "openDAW"}
+        const missing: Soundfont = {...soundfont, uuid: UUID.toString(UUID.generate()), name: "Missing.sf2"}
+        vi.spyOn(SoundfontStorage.get(), "list").mockResolvedValue([soundfont])
+        vi.spyOn(FactoryCatalog.get(), "soundfonts").mockResolvedValue([stock])
+        const service = new SoundfontService()
+        await service.replaceMissingFiles(project([], [soundfont, stock, missing]), manager)
+        expect(approvals).toEqual([expect.stringContaining(missing.name)])
+    })
+
+    it("still lists the full catalog with local metadata taking precedence", async () => {
+        const stock: Sample = {...sample, uuid: UUID.toString(UUID.generate()), origin: "openDAW"}
+        vi.spyOn(FactoryCatalog.get(), "samples").mockResolvedValue([stock, {...sample, name: "Original.wav"}])
+        vi.spyOn(SampleStorage.get(), "list").mockResolvedValue([sample])
+        const service = new SampleService(new AudioContext(), BpmDetector.Unknown)
+        expect(await service.list()).toEqual([stock, sample])
     })
 })

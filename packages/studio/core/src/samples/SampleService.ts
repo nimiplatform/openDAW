@@ -1,4 +1,4 @@
-import {Arrays, Class, isDefined, Option, panic, Progress, tryCatch, UUID} from "@opendaw/lib-std"
+import {Arrays, Class, isAbsent, isDefined, Option, panic, Predicate, Progress, tryCatch, UUID} from "@opendaw/lib-std"
 import {Box} from "@opendaw/lib-box"
 import {AudioData} from "@opendaw/lib-dsp"
 import {Promises} from "@opendaw/lib-runtime"
@@ -94,25 +94,27 @@ export class SampleService extends AssetService<Sample, AudioData> {
         return sample
     }
 
-    protected async collectAllFiles(): Promise<ReadonlyArray<Sample>> {
-        console.debug("[ProjectLoad] sample catalogue requested")
-        const stock = await FactoryCatalog.get().samples()
-        console.debug(`[ProjectLoad] sample catalogue received (${stock.length})`)
+    protected async collectAllFiles(coversProject?: Predicate<ReadonlyArray<Sample>>): Promise<ReadonlyArray<Sample>> {
+        const catalog = async () => {
+            console.debug("[ProjectLoad] sample catalogue requested")
+            const stock = await FactoryCatalog.get().samples()
+            console.debug(`[ProjectLoad] sample catalogue received (${stock.length})`)
+            return stock
+        }
+        const stock = isAbsent(coversProject) ? await catalog() : undefined
         const local = await SampleStorage.get().list()
         console.debug(`[ProjectLoad] local samples listed (${local.length})`)
-        // Cleanup migration: a historical bug let zero-length audio become a duration-0 sample, which then
-        // created duration-0 regions that crash validateTrack. The import guard stops new ones; purge any
-        // already saved (and any with a NaN/negative duration) so they can never be dropped again. Self-heals
-        // on every list, so no run-once flag is needed. `!(duration > 0)` also catches NaN.
         const valid = local.filter(sample => sample.duration > 0)
-        if (valid.length < local.length) {
+        if (coversProject?.(valid)) {return valid}
+        // Only library browsing cleans up legacy zero-duration samples.
+        if (isAbsent(coversProject) && valid.length < local.length) {
             const invalid = local.filter(sample => !(sample.duration > 0))
             console.warn(`Purging ${invalid.length} zero-duration sample(s):`, invalid.map(sample => sample.uuid))
             const storage = SampleStorage.get()
             await Promise.all(invalid.map(sample =>
                 Promises.tryCatch(storage.deleteItem(UUID.parse(sample.uuid)))))
         }
-        return Arrays.merge(stock, valid, (sample, {uuid}) => sample.uuid === uuid)
+        return Arrays.merge(stock ?? await catalog(), valid, (sample, {uuid}) => sample.uuid === uuid)
     }
 
     async #decodeAudio(arrayBuffer: ArrayBuffer): Promise<AudioData> {

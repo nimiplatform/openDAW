@@ -5,9 +5,9 @@ import {
     Errors,
     int,
     isInstanceOf,
-    isNotUndefined,
     Notifier,
     Observer,
+    Predicate,
     Progress,
     RuntimeNotifier,
     Subscription,
@@ -57,10 +57,13 @@ export abstract class AssetService<T extends Sample | Soundfont, RAW = void> {
     async list(): Promise<ReadonlyArray<T>> {return this.collectAllFiles()}
 
     async replaceMissingFiles(boxGraph: BoxGraph, manager: { invalidate: (uuid: UUID.Bytes) => void }): Promise<void> {
-        // a project without such files needs no catalogue (offline it may never arrive)
         const boxes = boxGraph.boxes().filter(box => isInstanceOf(box, this.boxType))
         if (boxes.length === 0) {return}
-        const {status, error, value: available} = await Promises.tryCatch(this.collectAllFiles())
+        const coversProject = (files: ReadonlyArray<T>): boolean => {
+            const local = new Set(files.map(file => file.uuid))
+            return boxes.every(box => local.has(UUID.toString(box.address.uuid)))
+        }
+        const {status, error, value: available} = await Promises.tryCatch(this.collectAllFiles(coversProject))
         if (status === "rejected") {
             console.warn(`Could not collect ${this.namePlural}:`, error)
             RuntimeNotifier.notify({
@@ -69,10 +72,10 @@ export abstract class AssetService<T extends Sample | Soundfont, RAW = void> {
             })
             return
         }
+        const known = new Set(available.map(file => file.uuid))
         for (const box of boxes) {
             const uuid = box.address.uuid
-            const uuidAsString = UUID.toString(uuid)
-            if (isNotUndefined(available.find(({uuid}) => uuid === uuidAsString))) {continue}
+            if (known.has(UUID.toString(uuid))) {continue}
             const approved = await RuntimeNotifier.approve({
                 headline: "Missing Asset",
                 message: `Could not find ${this.nameSingular} '${box.fileName.getValue()}'`,
@@ -185,5 +188,5 @@ export abstract class AssetService<T extends Sample | Soundfont, RAW = void> {
         return imported
     }
 
-    protected abstract collectAllFiles(): Promise<ReadonlyArray<T>>
+    protected abstract collectAllFiles(coversProject?: Predicate<ReadonlyArray<T>>): Promise<ReadonlyArray<T>>
 }
