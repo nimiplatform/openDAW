@@ -8,10 +8,10 @@ carriers:
 locales:
   en:
     display_name: openDAW Studio
-    summary: Full-featured digital audio workstation for sequencing, synthesis, mixing, and mastering, enhanced with Nimi AI Producer coaching, optional loop generation, stem separation, and Nimi PC project archiving.
+    summary: Arrange audio clips on a browser timeline, adjust the mix and export a WAV. Save a project here to pick up the session later.
   zh:
     display_name: openDAW 音乐工作站
-    summary: 功能完整的开源数字音频工作站（DAW），支持编曲、合成、混音与音频处理，集成 Nimi AI 音乐制作人助手、可选循环乐段生成、分轨分离与 Nimi PC 工程归档。
+    summary: 在浏览器的多轨时间线上编排音频，调节音量并混音导出 WAV。工程可以保存在本机，方便下次接着制作。
 surface_tone: auto
 access_mode: guest-preview
 public_slug: opendaw
@@ -63,6 +63,72 @@ metadata:
   icon: assets/icon.png
   homepage_url: https://github.com/andremichelle/openDAW
   support_url: https://github.com/nimiplatform/openDAW/issues
+  storefront:
+    schema_version: 2
+    default_locale: en
+    primary_genre: audio-music
+    tag_ids:
+      - audio
+      - editing
+      - creativity
+    brand:
+      accent_color: "#35D6C5"
+      surface_tone: dark
+    locales:
+      en:
+        tagline: From a handful of clips to a stereo mix.
+        highlights:
+          - id: render
+            title: Export a stereo WAV
+            description: Move a fader, export a mix and compare it with the previous take. Undo the change to return to the earlier level.
+            showcase_id: render
+      zh:
+        tagline: 把几段音频混成一首立体声作品。
+        highlights:
+          - id: render
+            title: 导出立体声 WAV
+            description: 拉动推子后导出混音，与上一版对比。想回到先前的音量，可以撤销这次调节。
+            showcase_id: render
+    media:
+      capsule_wide:
+        default: storefront/capsule.png
+        alt:
+          en: openDAW lettering, three faders and a cyan and amber waveform.
+          zh: openDAW 字标与三支推子，背景是青色和橙色波形。
+      hero_banner:
+        default: storefront/capsule.png
+        alt:
+          en: openDAW lettering, three faders and a cyan and amber waveform.
+          zh: openDAW 字标与三支推子，背景是青色和橙色波形。
+      showcase:
+        - id: tracks
+          kind: poster
+          target_carrier: hosted-web
+          is_fictional_sample: true
+          default: storefront/tracks.png
+          title:
+            en: Arrange three tracks
+            zh: 编排三条音轨
+          caption:
+            en: Three locally created clips share the same starting beat. Follow the playhead across their waveforms.
+            zh: 三段本地制作的示例音频从同一拍开始，播放指针沿波形前进。
+          alt:
+            en: Bluebell, Ember and Glass waveforms aligned on the openDAW timeline.
+            zh: openDAW 时间线上对齐的 Bluebell、Ember 和 Glass 波形。
+        - id: render
+          kind: poster
+          target_carrier: hosted-web
+          is_fictional_sample: true
+          default: storefront/render.png
+          title:
+            en: Export a stereo WAV
+            zh: 导出立体声 WAV
+          caption:
+            en: Open Export Mixdown and choose a range, channel layout and sample rate for the file.
+            zh: 在 Export Mixdown 窗口里设置导出范围、声道和采样率。
+          alt:
+            en: The Export Mixdown dialog shows WAV and stereo settings over three audio tracks.
+            zh: 三条音轨上方的混音导出窗口显示 WAV 和立体声设置。
 safety_profile:
   intended_audience: general
   content_descriptors: [unmoderated-shared-content]
