@@ -32,7 +32,7 @@ import {SampleReadPage} from "@/ui/pages/SampleReadPage"
 import {DevicePreviewPage} from "@/ui/pages/DevicePreviewPage"
 import {DemoModePage} from "@/ui/pages/DemoModePage"
 import {TestingPage} from "@/ui/pages/TestingPage"
-import {DemoModeRoute, DevicePreviewRoute} from "@/service/StudioNavigation"
+import {DashboardRoutes, DemoModeRoute, DevicePreviewRoute} from "@/service/StudioNavigation"
 import {SampleEditorPage} from "@/ui/pages/SampleEditorPage"
 import {SampleEditorRoute} from "@/service/SampleEditorService"
 import {ContestPage} from "@/ui/pages/contest/ContestPage"
@@ -64,7 +64,7 @@ export const App = (service: StudioService) => {
                 service={service}
                 fallback={(context) => WorkspacePage(context)}
                 routes={[
-                    {path: "/", factory: WorkspacePage, reuse: true},
+                    ...DashboardRoutes.map(path => ({path, factory: WorkspacePage, reuse: true})),
                     {path: "/create", factory: WorkspacePage, reuse: true},
                     {path: "/preferences", factory: PreferencesPage},
                     {path: "/storage", factory: StoragePage},

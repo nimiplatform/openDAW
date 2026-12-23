@@ -8,12 +8,13 @@ import {ProjectProfileService} from "@/service/ProjectProfileService"
 // Every other page (script editor, graph, ...) stays reachable with the back button.
 const ConsumedRoutes: ReadonlyArray<string> = ["/open-bundle", "/open-stage", "/open-project", "/join"]
 
+export const DashboardRoutes: ReadonlyArray<string> = ["/", "/index.html"]
 export const DevicePreviewRoute = "/device-preview"
 export const DemoModeRoute = "/demo-mode"
 
 // The project profile is the single source of truth: project open ⇔ "/create" + a studio screen,
-// no project ⇔ "/" + dashboard. Other routes are plain pages and leave everything untouched.
-// Routes never mutate state directly: "/" with an open project is a close request (confirmed when
+// no project ⇔ dashboard. Other routes are plain pages and leave everything untouched.
+// Routes never mutate state directly: returning to the dashboard is a close request (confirmed when
 // there are unsaved changes), "/create" without a project is invalid and re-derived back to "/".
 export class StudioNavigation {
     readonly #screen: DefaultObservableValue<Nullable<Workspace.ScreenKeys>>
@@ -26,7 +27,7 @@ export class StudioNavigation {
         this.#profiles = profiles
         RouteLocation.get().catchupAndSubscribe(({path}) => {
             const hasProfile = this.#profiles.getValue().nonEmpty()
-            if (path === "/" && hasProfile) {
+            if (DashboardRoutes.includes(path) && hasProfile) {
                 this.closeProject().then(EmptyExec)
             } else if (path === "/create" && !hasProfile) {
                 RouteLocation.get().replaceWith("/")
@@ -46,7 +47,7 @@ export class StudioNavigation {
     async closeProject(): Promise<void> {
         if (this.#profiles.getValue().isEmpty()) {
             this.#screen.setValue("dashboard")
-            RouteLocation.get().navigateTo("/")
+            this.#showDashboard()
             return
         }
         if (this.#confirming) {return}
@@ -57,11 +58,15 @@ export class StudioNavigation {
         if (result.value) {
             this.#profiles.setValue(Option.None)
             // closing from a page with its own route (a contest) must still reach the dashboard
-            const route = RouteLocation.get()
-            if (route.path !== "/") {route.navigateTo("/")}
+            this.#showDashboard()
         } else {
             RouteLocation.get().navigateTo("/create")
         }
+    }
+
+    #showDashboard(): void {
+        const route = RouteLocation.get()
+        if (!DashboardRoutes.includes(route.path)) {route.navigateTo("/")}
     }
 
     onProjectOpened(): void {
